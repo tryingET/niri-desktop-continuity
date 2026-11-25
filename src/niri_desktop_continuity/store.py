@@ -283,6 +283,7 @@ class Store:
             "last-display-valid",
             "last-layout-verified",
             "last-reopened",
+            "last-deferred",
         }:
             raise ValueError("invalid state pointer")
         path = self.root / f"{name}.json"

@@ -24,21 +24,33 @@ def command() -> str:
 
 
 def render(
-    interval_minutes: int, state_root: Path | None, keep_days: int | None = None
+    interval_minutes: int,
+    state_root: Path | None,
+    keep_days: int | None = None,
+    *,
+    defer_restore: bool = False,
 ) -> dict[str, str]:
     root = (state_root or default_root()).absolute()
     state = f"--state-root {root} " if state_root else ""
     exe = command()
     keep = f" --keep-days {keep_days}" if keep_days else ""
+    mode = "--defer" if defer_restore else "--apply"
+    verb = "Bookmark" if defer_restore else "Reopen"
+    conditions = f"ConditionPathExists={root}/latest-observed.json"
+    if defer_restore:
+        conditions = "\n".join(
+            f"ConditionPathExists=|{root}/{name}.json"
+            for name in ("latest-observed", "last-display-valid")
+        )
     restore_service = f"""[Unit]
-Description=Reopen the last saved Niri desktop (niri-desktop-continuity, opt-in)
+Description={verb} the last saved Niri desktop (niri-desktop-continuity, opt-in)
 After=graphical-session.target
 PartOf=graphical-session.target
-ConditionPathExists={root}/latest-observed.json
+{conditions}
 
 [Service]
 Type=oneshot
-ExecStart={exe} {state}restore --apply --at-login
+ExecStart={exe} {state}restore {mode} --at-login
 StandardOutput=journal
 StandardError=journal
 
@@ -99,6 +111,7 @@ def enable(
     interval_minutes: int = 15,
     state_root: Path | None = None,
     keep_days: int | None = None,
+    defer_restore: bool = False,
     control=systemctl,
 ) -> dict:
     if not 1 <= interval_minutes <= 1440:
@@ -108,7 +121,8 @@ def enable(
     directory = unit_directory()
     directory.mkdir(parents=True, exist_ok=True)
     written = []
-    for name, content in render(interval_minutes, state_root, keep_days).items():
+    units = render(interval_minutes, state_root, keep_days, defer_restore=defer_restore)
+    for name, content in units.items():
         path = directory / name
         path.write_text(content)
         written.append(str(path))

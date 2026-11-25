@@ -123,6 +123,37 @@ reopens your latest capture. Keep your hands off the keyboard and mouse until th
 has no atomic focus-and-move, so input during the run can send a column to the wrong place. When it
 is over, its result page opens; if none opens, the journal below says why.
 
+### Start working at login, reopen later
+
+If you want the keyboard immediately, opt in to **deferred login** instead of automatic reopen:
+
+```sh
+niri-desktop-continuity autostart --enable --defer-restore --keep-days 3
+```
+
+At login the service selects and retains the previous capture. It does not launch apps, move
+windows, open a report, or wait to act when you become idle. Periodic capture still runs. Look for
+`"status": "deferred"` and its `snapshot_digest` in **this boot’s** service output:
+
+```sh
+journalctl --user -b -u niri-desktop-continuity-restore.service -o cat
+```
+
+Copy that exact digest. Later, substituting it for `DIGEST`, run:
+
+```sh
+niri-desktop-continuity restore DIGEST             # see what would reopen now
+niri-desktop-continuity restore DIGEST --apply     # only when you can stay idle
+```
+
+Use the same `--state-root` before `restore` if you set one. New timer captures can change the
+latest snapshot, so **do not omit the digest**. Only the most recent successful deferral has a
+retention pointer; a later deferral can replace it. A skipped or failed login does not offer a
+new digest. Manual apply checks the chosen capture and current desktop again; a missing or corrupt
+capture is refused, not substituted. It can still activate an existing application. Stop typing
+and opening windows during apply. To switch back to exact automatic login, enable autostart again
+without `--defer-restore` and repeat your desired retention and interval settings.
+
 ## After a reboot: what happened
 
 When the run is over, it opens its result page in your browser with `xdg-open`: that is your sign

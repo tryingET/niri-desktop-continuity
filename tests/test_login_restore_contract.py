@@ -278,3 +278,136 @@ def test_given_identity_probe_interrupted_when_login_then_no_restore(sandbox, mo
     }
     assert sandbox.calls == ["ready"]
     assert stored_bytes(sandbox.store) == before
+
+
+def test_defer_pins_selection_without_dispatch_and_exact_preview_ignores_new_latest(
+    sandbox, capsys
+):
+    source = sandbox.store.save_snapshot(snapshot(1))
+    sandbox.identity["boot_id"] = "another-boot"
+    assert cli.main([*sandbox.argv, "--at-login", "--defer"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "status": "deferred",
+        "snapshot_digest": source,
+        "automatic_resume": False,
+        "desktop_effects": [],
+    }
+    assert sandbox.calls == ["ready", "identity"]
+    assert sandbox.store.pointer("last-deferred") == source
+    assert not list((sandbox.store.root / "receipts").iterdir())
+    sandbox.store.save_snapshot(snapshot(99))
+    import os
+
+    os.utime(sandbox.store.path("snapshots", source), (10, 10))
+    assert sandbox.store.prune_snapshots(1, history=sandbox.store.root / "unused")["protected"] == 1
+    assert cli.main([*sandbox.argv, source]) == 0
+    assert json.loads(capsys.readouterr().out)["windows"][0]["window_id"] == 1
+    sandbox.store.path("snapshots", source).unlink()
+    sandbox.calls.clear()
+    assert cli.main([*sandbox.argv, source, "--apply"]) == 2
+    assert sandbox.calls == []  # no substitution of latest
+
+
+@pytest.mark.parametrize("which", ["source-current", "latest-current", "neither", "missing-latest"])
+def test_defer_honors_both_fallback_identity_guards(sandbox, capsys, which):
+    old = snapshot(1)
+    new = snapshot(2)
+    if which != "source-current":
+        old["identity"]["boot_id"] = "old-source"
+    if which != "latest-current":
+        new["identity"]["boot_id"] = "old-latest"
+    new["outputs"] = []
+    key = sandbox.store.save_snapshot(old)
+    sandbox.store.save_snapshot(new)
+    if which == "missing-latest":
+        (sandbox.store.root / "latest-observed.json").unlink()
+    assert cli.main([*sandbox.argv, "--at-login", "--defer"]) == 0
+    skipped = which in ("source-current", "latest-current")
+    assert json.loads(capsys.readouterr().out)["status"] == (
+        "same-compositor-instance" if skipped else "deferred"
+    )
+    assert sandbox.store.pointer("last-deferred") == (None if skipped else key)
+    assert sandbox.calls == ["ready", "identity"]
+
+
+@pytest.mark.parametrize("case", ["explicit-unready", "malformed", "pin-failed", "identity-failed"])
+def test_defer_does_not_advertise_stale_pointer_on_refusal(sandbox, capsys, monkeypatch, case):
+    sandbox.identity["boot_id"] = "other"
+    retained = sandbox.store.save_snapshot(snapshot(1))
+    sandbox.store.pointer("last-deferred", retained)
+    sandbox.store.save_snapshot(snapshot(2))
+    args = []
+
+    def fail(*a, **k):
+        raise OSError("fabricated failure")
+
+    if case == "explicit-unready":
+        headless = snapshot(3)
+        headless["outputs"] = []
+        args = [sandbox.store.save_snapshot(headless)]
+    if case == "malformed":
+        (sandbox.store.root / "latest-observed.json").write_text("{")
+    if case == "pin-failed":
+        wrapped = sandbox.store.pointer
+
+        def pointer(name, key=None):
+            return fail() if name == "last-deferred" and key else wrapped(name, key)
+
+        monkeypatch.setattr(sandbox.store, "pointer", pointer)
+    if case == "identity-failed":
+        monkeypatch.setattr(probe, "compositor_identity", fail)
+    assert cli.main([*sandbox.argv, *args, "--at-login", "--defer"]) == 2
+    assert capsys.readouterr().out == "" and sandbox.store.pointer("last-deferred") == retained
+    assert "restore" not in sandbox.calls and "capture" not in sandbox.calls
+
+
+def test_defer_conflicts_cannot_reach_executor(sandbox):
+    with pytest.raises(SystemExit) as error:
+        cli.main([*sandbox.argv, "--apply", "--defer", "--at-login"])
+    assert error.value.code == 2
+    for flags in ([], ["--at-login", "--no-open"], ["--at-login", "--workspace-only"]):
+        assert cli.main([*sandbox.argv, "--defer", *flags]) == 2
+    assert not sandbox.calls
+
+
+def test_deferred_unit_selection_is_opt_in_and_preserves_capture_order(tmp_path, monkeypatch):
+    from niri_desktop_continuity import autostart
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    root = tmp_path / "state"
+    calls = []
+
+    def control(*args):
+        calls.append(args)
+
+    autostart.enable(state_root=root, keep_days=2, defer_restore=True, control=control)
+    directory = autostart.unit_directory()
+    unit = (directory / f"{autostart.RESTORE}.service").read_text()
+    expected = f"ExecStart={autostart.command()} --state-root {root} restore --defer --at-login"
+    assert expected in unit.splitlines() and "--apply" not in unit
+    assert [line for line in unit.splitlines() if line.startswith("ConditionPathExists")] == [
+        f"ConditionPathExists=|{root}/latest-observed.json",
+        f"ConditionPathExists=|{root}/last-display-valid.json",
+    ]
+    assert ("start", f"{autostart.RESTORE}.service") not in calls
+    plain = autostart.render(15, root, 2)
+    assert "restore --apply --at-login" in plain[f"{autostart.RESTORE}.service"]
+    for suffix in ("service", "timer"):
+        name = f"{autostart.CAPTURE}.{suffix}"
+        assert (directory / name).read_text() == plain[name]
+    assert (
+        f"After=graphical-session.target {autostart.RESTORE}.service"
+        in plain[f"{autostart.CAPTURE}.service"]
+    )
+
+
+def test_deferred_autostart_cli_passes_opt_in_only_with_enable(sandbox, monkeypatch):
+    from niri_desktop_continuity import autostart
+
+    calls = []
+    monkeypatch.setattr(autostart, "enable", lambda **opts: calls.append(opts) or {})
+    argv = [*sandbox.argv[:-1], "autostart", "--defer-restore"]
+    assert cli.main(argv) == 2 and calls == []
+    assert cli.main(argv + ["--disable"]) == 2 and calls == []
+    assert cli.main(argv + ["--enable"]) == 0
+    assert calls[0]["defer_restore"] is True and calls[0]["state_root"] == sandbox.store.root

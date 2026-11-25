@@ -98,6 +98,15 @@ candidates only by full window queries, retaining the original serial ordering a
 and timeout limits. Workspace-only placement opts out of all focus-based layout actions; it does not
 suppress application activation. The report map always depicts the saved layout.
 
+Deferred login (`restore --at-login --defer`) stops after ordinary selection, readiness and
+same-instance guards. It retains one validated digest in the private `last-deferred` pointer and
+prints the digest only after the pointer write. This pointer protects against routine retention;
+it is never read as execution authority. There is no desktop observation for placement, spawn,
+layout operation, report or delayed resume. The later explicit digest invocation re-plans under
+the usual fences. A completed deferred login is not a successful reopen. Exact and workspace-only
+apply both remain hands-off operations: neither map-time focus nor ownership of a new same-app
+window can be established by observing its app ID.
+
 Effect admission uses `operation_lock(effectful=True)`; see
 [strict records](#strict-records).
 

@@ -15,6 +15,7 @@ from .approval import approve
 from .model import readiness, require_snapshot
 from .planner import build_plan
 from .probe import capture, settled_capture
+from .restore_cli import run_restore
 from .store import Store
 
 
@@ -121,7 +122,13 @@ def parser():
         nargs="?",
         help="snapshot digest; default: the latest capture, or the last display-valid one",
     )
-    reopen.add_argument("--apply", action="store_true", help="without it: dry-run plan only")
+    restore_action = reopen.add_mutually_exclusive_group()
+    restore_action.add_argument("--apply", action="store_true", help="reopen now; remain idle")
+    restore_action.add_argument(
+        "--defer",
+        action="store_true",
+        help="at login: retain the selected capture digest without launching; no automatic resume",
+    )
     reopen.add_argument(
         "--at-login",
         action="store_true",
@@ -130,7 +137,7 @@ def parser():
     reopen.add_argument(
         "--workspace-only",
         action="store_true",
-        help="place on workspaces without arranging, refocusing, or opening the report; apps may still take focus",
+        help="idle use only: place on workspaces without arranging or opening the report; apps may take focus",
     )
     reopen.add_argument("--spawn-timeout", type=float, default=25.0)
     reopen.add_argument(
@@ -152,6 +159,11 @@ def parser():
     autostart = commands.add_parser("autostart", help="opt-in systemd user units (capture+reopen)")
     autostart.add_argument("--enable", action="store_true")
     autostart.add_argument("--disable", action="store_true")
+    autostart.add_argument(
+        "--defer-restore",
+        action="store_true",
+        help="with --enable: bookmark the capture at login instead of reopening apps",
+    )
     autostart.add_argument("--interval-minutes", type=int, default=15)
     autostart.add_argument("--keep-days", type=int, help="capture with --keep-days N")
     history = commands.add_parser("history", help="private stored artifact identities only")
@@ -311,11 +323,14 @@ def run(args):
 
         if args.enable and args.disable:
             raise ValueError("choose --enable or --disable")
+        if args.defer_restore and not args.enable:
+            raise ValueError("--defer-restore requires --enable")
         if args.enable:
             return units.enable(
                 interval_minutes=args.interval_minutes,
                 state_root=args.state_root,
                 keep_days=args.keep_days,
+                defer_restore=args.defer_restore,
             ), 0
         if args.disable:
             return units.disable(), 0
@@ -333,67 +348,6 @@ def run(args):
         (store.root / args.kind).glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
     )
     return {"kind": args.kind, "digests": [path.stem for path in paths[: args.limit]]}, 0
-
-
-def run_restore(args, store):
-    from .live_desktop import LiveDesktop
-    from .probe import compositor_identity
-    from .reopen import reopen
-    from .restore_selection import select_snapshot
-
-    desktop = LiveDesktop()
-    selection = select_snapshot(store, args.snapshot)
-    key = selection.digest
-    if selection.fallback_reason is not None:
-        print(json.dumps(selection.metadata(), sort_keys=True), file=sys.stderr)
-    if args.at_login:
-        deadline = desktop.monotonic() + 60
-        while not desktop.ready():
-            if desktop.monotonic() >= deadline:
-                raise ValueError("Niri did not become ready; nothing reopened")
-            desktop.sleep(1.0)
-        if args.apply:
-            from .reopen import session_locked
-
-            # Lock-on-login: wait for the unlock, since a locked session launches nothing.
-            unlock = desktop.monotonic() + 600
-            while session_locked():
-                if desktop.monotonic() >= unlock:
-                    raise ValueError("the session stayed locked for 10 minutes; nothing reopened")
-                desktop.sleep(2.0)
-    if args.at_login or selection.fallback_reason is not None:
-        if selection.same_instance(compositor_identity()):
-            return {
-                "status": "same-compositor-instance",
-                "snapshot_digest": key,
-                "skipped": True,
-            }, 0
-    if not 1 <= args.spawn_timeout <= 300:
-        raise ValueError("spawn timeout must be 1..300 seconds")
-    result = reopen(
-        store,
-        key,
-        desktop,
-        apply=args.apply,
-        spawn_timeout=args.spawn_timeout,
-        workspace_only=args.workspace_only,
-    )
-    if args.apply:
-        from .reopen_report import write_report
-
-        try:  # the run's result never depends on its page
-            page = write_report(store, result["receipt_digest"])
-        except (ValueError, OSError, KeyError, TypeError) as exc:
-            result["report_error"] = str(exc)
-        else:
-            result["report"] = str(page)
-            if args.no_open or args.workspace_only:
-                result["report_open"] = "skipped"
-            else:  # the last action: the page opening tells the user the run is over
-                from .reopen_report import open_report
-
-                result.update(open_report(desktop, page))
-    return result, 0 if result["status"] in {"dry-run", "reopened"} else 2
 
 
 def run_hook(args) -> int:
