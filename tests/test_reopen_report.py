@@ -242,8 +242,8 @@ def cli_run(engine, monkeypatch):
     desktop = Recorder()
     key = engine.save_snapshot(reopen_desktop())
 
-    def hermetic_reopen(store, snapshot_key, live, *, apply, spawn_timeout):
-        live.events.append(("reopen", apply))
+    def hermetic_reopen(store, snapshot_key, live, *, apply, spawn_timeout, workspace_only):
+        live.events.append(("workspace-only" if workspace_only else "reopen", apply))
         status = "reopened-partially" if apply else "dry-run"
         value = receipt(snapshot_key, mixed_rows(), apply=apply, status=status)
         return {"receipt_digest": store.put("receipts", value), **value}
@@ -251,7 +251,9 @@ def cli_run(engine, monkeypatch):
     monkeypatch.setattr(live_desktop, "LiveDesktop", lambda: desktop)
     monkeypatch.setattr(reopen, "reopen", hermetic_reopen)
     monkeypatch.setattr(reopen_report.shutil, "which", lambda name: f"/fabricated/{name}")
-    args = SimpleNamespace(snapshot=key, at_login=False, apply=True, spawn_timeout=25)
+    args = SimpleNamespace(
+        snapshot=key, at_login=False, apply=True, spawn_timeout=25, workspace_only=False
+    )
     args.no_open = False
     return SimpleNamespace(args=args, desktop=desktop, store=engine, module=reopen_report)
 
@@ -306,7 +308,7 @@ def test_a_page_that_cannot_be_written_never_changes_the_runs_result(engine, mon
 
     key = engine.save_snapshot(reopen_desktop())
 
-    def hermetic_reopen(store, snapshot_key, desktop, *, apply, spawn_timeout):
+    def hermetic_reopen(store, snapshot_key, desktop, *, apply, spawn_timeout, workspace_only):
         rows = [slot(i, "placed", kind="shell", restored_window_id=1000 + i) for i in range(1, 9)]
         value = receipt(snapshot_key, rows, status="reopened", apply=apply)
         return {"receipt_digest": store.put("receipts", value), **value}
@@ -318,7 +320,9 @@ def test_a_page_that_cannot_be_written_never_changes_the_runs_result(engine, mon
     monkeypatch.setattr(live_desktop, "LiveDesktop", lambda: desktop)
     monkeypatch.setattr(reopen, "reopen", hermetic_reopen)
     monkeypatch.setattr(reopen_report, "write_report", broken)
-    args = SimpleNamespace(snapshot=key, at_login=False, apply=True, spawn_timeout=25)
+    args = SimpleNamespace(
+        snapshot=key, at_login=False, apply=True, spawn_timeout=25, workspace_only=False
+    )
     args.no_open = False
     result, status = cli.run_restore(args, engine)
     assert status == 0 and result["status"] == "reopened"
@@ -367,3 +371,12 @@ def test_documentation_demo_run_is_fabricated_and_shows_all_three_outcomes():
     for code in ("claude-session-unregistered", "xwayland-client", "not-detected"):
         assert f"<code>{code}</code>" in missed
     assert "APP ALREADY RUNNING" in tile(markup, 16) and "BACK as window 101" in tile(markup, 1)
+
+
+def test_workspace_only_writes_report_but_does_not_take_focus(cli_run):
+    args = cli_run.args
+    args.workspace_only = True
+    assert not args.no_open
+    result, _ = cli.run_restore(args, cli_run.store)
+    assert Path(result["report"]).is_file() and result["report_open"] == "skipped"
+    assert cli_run.desktop.events == [("workspace-only", True)]

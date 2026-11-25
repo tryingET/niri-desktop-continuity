@@ -55,6 +55,9 @@ class Desktop:
 
     def action(self, *args):
         self.actions.append(args)
+        if args[0] == "focus-window" and any(w["id"] == int(args[2]) for w in self.live):
+            for w in self.live:
+                w["is_focused"] = w["id"] == int(args[2])
         if args[0] == "move-window-to-workspace":
             for w in self.live:
                 if w["id"] == int(args[2]):
@@ -70,7 +73,7 @@ class Desktop:
         return [a[1] for a in self.actions if a[0] == "spawn"]
 
 
-def run(tmp_path, windows, desktop, *, apply=True, entries=(), users=None):
+def run(tmp_path, windows, desktop, *, apply=True, entries=(), users=None, workspace_only=False):
     store = Store(tmp_path / "state")
     key = store.put("snapshots", saved(windows))
     observe = lambda: {"windows": desktop.windows()}  # noqa: E731
@@ -81,6 +84,7 @@ def run(tmp_path, windows, desktop, *, apply=True, entries=(), users=None):
         apply=apply,
         observe=observe,
         spawn_timeout=10,
+        workspace_only=workspace_only,
         entries=list(entries),
         users=users or {},
     )
@@ -182,13 +186,13 @@ def test_two_profiles_are_two_serial_groups_with_their_own_commands(tmp_path):
         window(2, 1, 2, app="brave-browser", pid=60, reopen=recipe("app", *work)),
         window(3, 1, 3, app="brave-browser", pid=60, reopen=recipe("app", *work)),
     ]
-    # The first launch restores one extra window; the second group must not take it.
-    desktop = Desktop(opens={("brave",): ["brave-browser"] * 2, work: ["brave-browser"] * 2})
+    # Matching the expected count remains usable across two independent launches.
+    desktop = Desktop(opens={("brave",): ["brave-browser"], work: ["brave-browser"] * 2})
     result = run(
         tmp_path, saved_windows, desktop, entries=[entry("brave-browser.desktop", "brave")]
     )
     assert desktop.spawns() == [("brave",), work]  # URL dropped; one entry cannot name a profile
-    assert [w["restored_window_id"] for w in result["windows"]] == [1001, 1003, 1004]
+    assert [w["restored_window_id"] for w in result["windows"]] == [1001, 1002, 1003]
     assert result["status"] == "reopened"
 
 
@@ -490,3 +494,223 @@ def test_unreadable_logind_counts_as_unlocked(monkeypatch):
 
     monkeypatch.setattr(reopen.subprocess, "run", missing)
     assert reopen.logind_locked() is False
+
+
+def shell_slot(n):
+    return window(n, 2, n, app=GHOSTTY, reopen=recipe("shell", "ghostty", f"--title={n}"))
+
+
+def test_workspace_only_never_arranges_renames_or_reclaims_focus(tmp_path):
+    class Working(Desktop):
+        def spawn(self, argv):
+            super().spawn(argv)
+            self.live[0]["is_focused"] = False  # user chose the other editor during dispatch
+            self.live[1]["is_focused"] = True
+
+    a, b = window(7, 1, 1, app="a"), window(8, 2, 1, app="b")
+    a["is_focused"] = True
+    desktop = Working([a, b], opens={("x",): ["x"]})
+    result = run(
+        tmp_path,
+        [window(1, 2, 2, app="x", reopen=recipe("app", "x"))],
+        desktop,
+        workspace_only=True,
+    )
+    assert desktop.actions == [
+        ("spawn", ("x",)),
+        ("move-window-to-workspace", "--window-id", "1001", "--focus", "false", "1"),
+    ]
+    assert result["placement"] == "workspaces" and statuses(result) == [(1, "placed")]
+    assert result["protected_window_ids"] == [7, 8]
+
+
+def test_window_opened_by_user_between_observation_and_spawn_is_protected(tmp_path):
+    class Working(Desktop):
+        reads = 0
+
+        def windows(self):
+            self.reads += 1
+            if self.reads == 2:
+                self.live.append(window(77, 3, 1, app=GHOSTTY))
+            return super().windows()
+
+    cmd = ("ghostty", "--gtk-single-instance=false", "--title=1")
+    desktop = Working(opens={cmd: [GHOSTTY]})
+    result = run(tmp_path, [shell_slot(1)], desktop, workspace_only=True)
+    assert result["protected_window_ids"] == [77]
+    assert (
+        desktop.live[0]["workspace_id"] == 3 and result["windows"][0]["restored_window_id"] == 1001
+    )
+
+
+def test_late_running_app_is_not_launched(tmp_path):
+    class Working(Desktop):
+        def windows(self):
+            before = super().windows()
+            if not self.live:
+                self.live.append(window(77, 3, 1, app="x"))
+            return before
+
+    desktop = Working()
+    result = run(tmp_path, [window(1, 2, 1, app="x", reopen=recipe("app", "x"))], desktop)
+    assert desktop.actions == [] and statuses(result) == [(1, "already-running")]
+    assert result["protected_window_ids"] == [77]
+
+
+@pytest.mark.parametrize(
+    "opens,expected,next_status",
+    [
+        ([GHOSTTY, GHOSTTY], "ambiguous-windows", "skipped-after-ambiguity"),
+        ([], "not-detected", "skipped-after-shortfall"),
+    ],
+)
+def test_inconclusive_launch_blocks_only_its_app_family(tmp_path, opens, expected, next_status):
+    cmd = ("ghostty", "--gtk-single-instance=false", "--title=1")
+    desktop = Desktop(opens={cmd: opens, ("other",): ["other"]})
+    slots = [
+        shell_slot(1),
+        shell_slot(2),
+        window(3, 2, 3, app="other", reopen=recipe("app", "other")),
+    ]
+    result = run(tmp_path, slots, desktop, workspace_only=True)
+    assert desktop.spawns() == [cmd, ("other",)]
+    assert statuses(result) == [(1, expected), (2, next_status), (3, "placed")]
+    assert result["status"] == "reopened-partially" and result["failures"] == 2
+    assert [a[2] for a in desktop.actions if a[0] != "spawn"] == [str(1001 + len(opens))]
+
+
+def test_event_and_polling_same_effects_different_detection_time(tmp_path):
+    # Independent oracle: every window becomes visible exactly 100 ms after dispatch.
+    class Timeline(Desktop):
+        due = None
+
+        def spawn(self, argv):
+            assert self.due is None
+            self.actions.append(("spawn", tuple(argv)))
+            self.due = self.clock + 0.1
+
+        def windows(self):
+            if self.due is not None and self.clock >= self.due:
+                self.next_id += 1
+                self.live.append(window(self.next_id, 1, self.next_id, app=GHOSTTY))
+                self.due = None
+            return super().windows()
+
+    class Hints(Timeline):
+        wakes = 0
+
+        @contextmanager
+        def window_wake(self, path):
+            yield self
+
+        def wait(self, seconds, app_id):
+            assert app_id == GHOSTTY and self.clock < self.due <= self.clock + seconds
+            self.clock = self.due
+            self.wakes += 1
+
+    slow, fast = Timeline(), Hints()
+    slots = [shell_slot(n) for n in range(1, 13)]
+    receipts = [
+        run(tmp_path / tag, slots, d, workspace_only=True) for tag, d in (("a", slow), ("b", fast))
+    ]
+    assert slow.actions == fast.actions and len(fast.spawns()) == 12
+    assert [d.clock for d in (slow, fast)] == pytest.approx([4.8, 1.2])
+    for r, ms, wakes in zip(receipts, (400, 100), (0, 12), strict=True):
+        assert r["event_wakes"] == wakes
+        assert r["group_timings_ms"] == [
+            dict(group=n, prelaunch_ms=0, spawn_ms=0, first_seen_ms=ms, collect_ms=ms, place_ms=0)
+            for n in range(1, 13)
+        ]
+
+
+def test_dry_run_does_not_subscribe(tmp_path):
+    class Strict(Desktop):
+        def window_wake(self, path):
+            pytest.fail("a dry run must not open an event stream")
+
+    result = run(tmp_path, [shell_slot(1)], Strict(), apply=False)
+    assert result["effects"] == [] and result["status"] == "dry-run"
+
+
+@pytest.mark.parametrize("fault", ["vanished", "focus-ignored", "shared-column"])
+def test_exact_layout_does_not_act_on_wrong_column(tmp_path, fault):
+    class Race(Desktop):
+        def action(self, *args):
+            if args[0] == "focus-window" and args[2] == "1001":
+                self.actions.append(args)
+                if fault == "vanished":
+                    self.live.pop()
+                if fault == "shared-column":
+                    self.live[-1]["layout"]["pos_in_scrolling_layout"] = [1, 2]
+                    self.live[-1]["is_focused"] = True
+                    self.live[0]["is_focused"] = False
+                return  # missing focus target is a successful no-op, not an IPC error
+            super().action(*args)
+
+    old = window(7, 1, 1, app="editor", is_focused=True)
+    desktop = Race([old], {("x",): ["x"]})
+    result = run(tmp_path, [window(1, 1, 1, app="x", reopen=recipe("app", "x"))], desktop)
+    assert result["status"] == "interrupted"
+    assert not any(
+        a[0] in {"move-column-to-index", "set-column-width", "consume-window-into-column"}
+        for a in desktop.actions
+    )
+
+
+@pytest.mark.parametrize("stage", ["dispatch", "collect"])
+def test_receipt_distinguishes_attempted_group_from_unreached_groups(tmp_path, stage):
+    class Broken(Desktop):
+        def spawn(self, argv):
+            super().spawn(argv)
+            if stage == "dispatch":
+                raise TimeoutError("ambiguous dispatch")
+
+        def windows(self):
+            if self.spawns():
+                raise OSError("unreadable list")
+            return super().windows()
+
+    desktop = Broken()
+    result = run(tmp_path, [shell_slot(1), shell_slot(2)], desktop)
+    assert result["status"] == "interrupted" and len(desktop.spawns()) == 1
+    assert statuses(result) == [
+        (1, "launch-outcome-unknown" if stage == "dispatch" else "placement-unconfirmed"),
+        (2, "not-attempted"),
+    ]
+
+
+def test_stack_checks_adjacent_tile_identity_not_just_its_position(tmp_path):
+    class WrongNeighbor(Desktop):
+        def action(self, *args):
+            super().action(*args)
+            if args == ("focus-window", "--id", "1001") and self.actions.count(args) == 2:
+                self.live.append(window(99, 1, 2, app="foreign"))
+                self.live[1]["layout"]["pos_in_scrolling_layout"] = [3, 1]
+
+    slots = [window(i, 1, 1, tile=i, app="x", pid=10, reopen=recipe("app", "x")) for i in (1, 2)]
+    desktop = WrongNeighbor(opens={("x",): ["x", "x"]})
+    result = run(tmp_path, slots, desktop)
+    assert result["status"] == "interrupted" and not any(
+        a[0] == "consume-window-into-column" for a in desktop.actions
+    )
+
+
+def test_unambiguous_stack_with_duplicate_workspace_indices(tmp_path):
+    class Stack(Desktop):
+        def workspaces(self):
+            return super().workspaces() + [{"id": 44, "idx": 1, "output": "FAKE-2"}]
+
+        def action(self, *args):
+            super().action(*args)
+            if args[0] == "consume-window-into-column":
+                self.live[1]["layout"]["pos_in_scrolling_layout"] = [1, 2]
+
+    slots = [window(i, 1, 1, tile=i, app="x", pid=10, reopen=recipe("app", "x")) for i in (1, 2)]
+    desktop = Stack(opens={("x",): ["x", "x"]})
+    result = run(tmp_path, slots, desktop)
+    assert result["status"] == "reopened"
+    assert ("consume-window-into-column",) in desktop.actions and (
+        "set-column-width",
+        "900",
+    ) in desktop.actions
+    assert not any(a[0] == "move-column-to-index" for a in desktop.actions)

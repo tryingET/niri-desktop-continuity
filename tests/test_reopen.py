@@ -653,6 +653,9 @@ class FakeDesktop:
 
     def action(self, *args):
         self.actions.append(args)
+        if args[0] == "focus-window" and any(w["id"] == int(args[2]) for w in self.live):
+            for w in self.live:
+                w["is_focused"] = w["id"] == int(args[2])
         if args[0] == "move-window-to-workspace":
             wid, idx = int(args[2]), int(args[-1])
             for w in self.live:

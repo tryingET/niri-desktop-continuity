@@ -19,7 +19,12 @@ from .store import HEX
 BACK = {"placed", "already-running", "already-open"}
 WHY = {
     "not-detected": "launched, but no new window of this application appeared in time",
+    "skipped-after-shortfall": "not launched: a previous launch of this app might still open windows",
+    "skipped-after-ambiguity": "not launched: an earlier launch of this app produced ambiguous windows",
+    "ambiguous-windows": "more matching windows appeared than expected; none was moved",
     "no-route": "no way to launch it was found",
+    "launch-outcome-unknown": "launch was attempted but its outcome is unknown; no retry",
+    "placement-unconfirmed": "launch was dispatched, but placement was not confirmed",
     "not-attempted": "the run stopped before reaching it",
 }
 CSS = """
@@ -115,7 +120,15 @@ def missed_html(snapshot: dict, windows: dict, rows: list[dict]) -> str:
         argv = row.get("argv")
         command = (
             f"<td><code>{escape(shlex.join(map(str, argv)))}</code></td>"
-            if argv and row.get("status") != "not-reopened"
+            if argv
+            and row.get("status")
+            not in {
+                "not-attempted",
+                "no-route",
+                "not-reopened",
+                "skipped-after-ambiguity",
+                "skipped-after-shortfall",
+            }
             else '<td class="muted">nothing was launched</td>'
         )
         body.append(
@@ -185,7 +198,9 @@ def render_report(receipt: dict, snapshot: dict, *, key: str | None = None) -> s
         f'<p class="summary"><strong class="back">{back} of {len(rows)} came back</strong> · '
         + (f'<span class="missed">{missed} did not</span>' if missed else "nothing was left out")
         + "</p>",
-        LEGEND,
+        LEGEND
+        if receipt.get("placement") != "workspaces"
+        else "<p>Workspace-only restore: BACK means placed on a workspace. The map shows saved columns, not actual column placement.</p>",
     ]
     if receipt.get("status") == "interrupted":
         body.append(
@@ -198,7 +213,7 @@ def render_report(receipt: dict, snapshot: dict, *, key: str | None = None) -> s
     body.append(
         '<footer class="muted">Offline · no network · this page changes nothing. BACK means Niri '
         "reported a new window of that application during the run and it was moved to its saved "
-        "place; applications restore their own content.</footer>"
+        "workspace; applications restore their own content.</footer>"
     )
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'

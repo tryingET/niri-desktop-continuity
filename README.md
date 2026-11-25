@@ -133,7 +133,13 @@ was open already), `APP ALREADY RUNNING` (not launched again; the app restores i
 that is running now, writes no page; the journal below says why. The image at the top of this
 README is such a page.
 
-`restore --apply --no-open` writes the page without opening it. To write it again for the latest run,
+For a manual restore where workspace placement is enough, `restore --apply --workspace-only`
+skips column order, sizes, stacking, floating placement, workspace renaming and final refocus. It
+writes the result page without opening it. Login still uses exact placement by default. **This is
+not a background-safe mode**: an app may take focus when launched, and Niri does not distinguish a
+window you open from a restore window of the same app. Wait until restore finishes to start working.
+
+`restore --apply --no-open` keeps exact placement but writes the page without opening it. To write it again for the latest run,
 or for any run by its receipt digest:
 
 ```sh

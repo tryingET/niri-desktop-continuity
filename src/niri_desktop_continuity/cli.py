@@ -127,6 +127,11 @@ def parser():
         action="store_true",
         help="wait for Niri, skip when the capture came from this compositor instance",
     )
+    reopen.add_argument(
+        "--workspace-only",
+        action="store_true",
+        help="place on workspaces without arranging, refocusing, or opening the report; apps may still take focus",
+    )
     reopen.add_argument("--spawn-timeout", type=float, default=25.0)
     reopen.add_argument(
         "--no-open", action="store_true", help="do not open the result page when the run ends"
@@ -365,7 +370,14 @@ def run_restore(args, store):
             }, 0
     if not 1 <= args.spawn_timeout <= 300:
         raise ValueError("spawn timeout must be 1..300 seconds")
-    result = reopen(store, key, desktop, apply=args.apply, spawn_timeout=args.spawn_timeout)
+    result = reopen(
+        store,
+        key,
+        desktop,
+        apply=args.apply,
+        spawn_timeout=args.spawn_timeout,
+        workspace_only=args.workspace_only,
+    )
     if args.apply:
         from .reopen_report import write_report
 
@@ -375,7 +387,7 @@ def run_restore(args, store):
             result["report_error"] = str(exc)
         else:
             result["report"] = str(page)
-            if args.no_open:
+            if args.no_open or args.workspace_only:
                 result["report_open"] = "skipped"
             else:  # the last action: the page opening tells the user the run is over
                 from .reopen_report import open_report

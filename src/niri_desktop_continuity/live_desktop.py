@@ -7,9 +7,13 @@ import json
 import subprocess
 import time
 
+from .window_wake import window_wake
+
 
 class LiveDesktop:
     """Niri IPC transport for restoration. Every mutation is an explicit action."""
+
+    window_wake = staticmethod(window_wake)
 
     def windows(self) -> list[dict]:
         return self._query("windows")

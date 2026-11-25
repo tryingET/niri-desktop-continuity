@@ -110,11 +110,14 @@ and the session titles used for matching, are not stored unless `--include-title
    that compositor restarts. No released version wrote such records.
 2. Groups launch one after another. An app group is every saved window of one process; it is spawned
    **once** through Niri. New windows whose app ID equals the group's are collected until the saved
-   number arrived, none arrived for 5 s after the first, or `--spawn-timeout` (default 25 s) passed,
-   and then fill the saved places in window-ID order. Windows of other apps are never adopted. Fewer
-   windows leave the remaining places `not-detected`; there is no second launch. Extra windows that
-   arrived during that wait stay where the app put them; a window of the same app that arrives
-   later can be adopted by a later group of that app.
+   number arrived, arrivals stop for 5 s after at least one, or `--spawn-timeout` (default 25 s)
+   passes. IDs seen before dispatch are excluded. Only currently visible candidates fill saved
+   places, in window-ID order. Fewer windows leave the remaining places `not-detected` and later
+   groups of that app ID `skipped-after-shortfall` (an earlier window may still arrive). If more
+   distinct matching IDs than expected appear during collection, **none** from that group is moved
+   (`ambiguous-windows`), and later groups of that app ID are `skipped-after-ambiguity`. Other apps
+   continue. There is no relaunch. An unannounced, same-app window that first appears after dispatch
+   can still be indistinguishable from a requested one. Stay idle until the run finishes.
 3. An app with any window already open is not launched and its windows are not touched
    (`already-running`). A Claude, Pi, nodecode, `agy` or declared session whose saved command line is
    already running, compared argument for argument, is `already-open`.
@@ -124,7 +127,22 @@ and the session titles used for matching, are not stored unless `--include-title
 5. Adopted windows move to their saved workspace (saved workspaces compact to consecutive indices;
    windows without a known place go to one new last workspace), then columns are rebuilt after the
    windows that were already open, with saved widths, stacked tiles and floating positions. Workspace
-   names are restored, and focus returns to the window that had it.
+   names are restored, and focus returns to the window that had it. `--workspace-only` stops at the
+   workspace move: no column arrangement, floating changes, names, final refocus or result-page
+   opener. It still writes the page. Apps can still take focus; this does not authorize concurrent use.
+
+An optional event subscription wakes the collector to query current windows sooner; the event itself
+never identifies a window for movement. If unavailable, restore continues polling. Applied receipts
+record the final `event_stream` state, `event_wakes`, `arrange_ms`, and `group_timings_ms` (`prelaunch_ms`, `spawn_ms`,
+`first_seen_ms` from dispatch completion when observed, `collect_ms`, `place_ms` when reached).
+These are elapsed monotonic milliseconds, not app startup times; skipped groups need not have a
+timing row, and interrupted stages need not have a duration. Timeouts are observation cutoffs, not
+hard wall-time limits for IPC; a late query cannot introduce a candidate. An interrupted dispatch
+has unknown outcome; a dispatched group with unconfirmed placement is not "not attempted".
+
+In exact mode, focus-dependent operations recheck the focused window, its workspace and column
+members, and (for stacking) the intended right neighbor. A stale target stops arrangement; an
+already-correct column index needs no move. The check and action are not atomic: stay idle.
 
 Niri launches nothing while the session is locked, so `--apply` refuses a locked session (logind
 `LockedHint`) before launching anything, and `--at-login` waits up to 10 minutes for the unlock. If the

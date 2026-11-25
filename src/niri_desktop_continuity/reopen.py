@@ -12,16 +12,17 @@ import json
 import os
 import subprocess
 from collections import Counter
+from contextlib import nullcontext
 
 from . import operation_lock as locks
 from . import probe, routes
 from .launch import refusal
 from .model import now, readiness, require_snapshot
+from .reopen_collect import collect
+from .reopen_layout import arrange_workspace, layout_of, rename_workspace
 
 RESTORE_SCHEMA = "desktop-continuity.restore-receipt.v1"
 SPAWN_TIMEOUT = 25.0
-QUIET = 5.0  # an app that stops opening windows for this long has restored what it will
-POLL_INTERVAL = 0.4
 SESSION_KINDS = {"claude", "pi", "nodecode", "agy", "declared"}
 TERMINAL_KINDS = {"shell", "command", *SESSION_KINDS}
 # Earlier controlled restores started Ghostty without the user's configuration; drop that.
@@ -73,11 +74,6 @@ def spawn_argv(group: dict) -> list[str]:
     if group["kind"] == "app" and isinstance(cwd, str) and os.path.isdir(cwd):
         return ["sh", "-c", CHDIR_EXEC, "sh", cwd, *argv]
     return argv
-
-
-def layout_of(window: dict) -> tuple[int | None, int]:
-    position = (window.get("layout") or {}).get("pos_in_scrolling_layout")
-    return (position[0], position[1]) if position else (None, 1)
 
 
 def saved_slots(snapshot: dict) -> list[dict]:
@@ -215,24 +211,6 @@ def plan(snapshot: dict, current_windows: list[dict], *, entries=None, users=Non
     }
 
 
-def collect(desktop, known: set[int], app_id, wanted: int, timeout: float) -> list[dict]:
-    """New windows of exactly this app, until enough arrive, they stop arriving, or time runs out."""
-    deadline = desktop.monotonic() + timeout
-    found: dict[int, dict] = {}
-    last = None
-    while True:
-        for window in desktop.windows():
-            if window["id"] in known or window["id"] in found or app_id is None:
-                continue
-            if window.get("app_id") == app_id:
-                found[window["id"]] = window
-                last = desktop.monotonic()
-        moment = desktop.monotonic()
-        if len(found) >= wanted or moment >= deadline or (last and moment - last >= QUIET):
-            return [found[key] for key in sorted(found)]
-        desktop.sleep(POLL_INTERVAL)
-
-
 def row(slot: dict, group: dict | None) -> dict:
     record = {k: v for k, v in slot.items() if k not in {"recipe", "pid"}}
     record["kind"] = slot["recipe"].get("kind")
@@ -240,60 +218,6 @@ def row(slot: dict, group: dict | None) -> dict:
     if group:
         record["route"] = group.get("route")
     return record
-
-
-def decoration(desktop, window_id: int) -> float:
-    """Tile width minus window width (borders), as Niri reports it now; 0 when not reported."""
-    layout = next((w.get("layout") or {} for w in desktop.windows() if w["id"] == window_id), {})
-    tile, window = (layout.get("tile_size") or [None])[0], (layout.get("window_size") or [None])[0]
-    numbers = all(isinstance(v, (int, float)) for v in (tile, window))
-    return tile - window if numbers and tile >= window else 0.0
-
-
-def arrange_workspace(desktop, idx: int, placed: list[dict], protected: set[int]) -> list[dict]:
-    """Rebuild saved column order after existing (protected) columns on one workspace."""
-    effects: list[dict] = []
-    workspace_id = {w["idx"]: w["id"] for w in desktop.workspaces()}.get(idx)
-    live = [w for w in desktop.windows() if w.get("workspace_id") == workspace_id]
-    offset = len(
-        {layout_of(w)[0] for w in live if w["id"] in protected and not w.get("is_floating")}
-    )
-    columns: dict[int, list[dict]] = {}
-    for entry in placed:
-        if not entry.get("floating") and entry.get("column") is not None:
-            columns.setdefault(entry["column"], []).append(entry)
-    for rank, column in enumerate(sorted(columns), 1):
-        tiles = sorted(columns[column], key=lambda e: e["tile"])
-        target, seed = offset + rank, tiles[0]["restored_window_id"]
-        desktop.action("focus-window", "--id", str(seed))
-        desktop.action("move-column-to-index", str(target))
-        effects.append({"window_id": seed, "action": "move-column-to-index", "index": target})
-        for extra in tiles[1:]:
-            desktop.action("focus-window", "--id", str(extra["restored_window_id"]))
-            desktop.action("move-column-to-index", str(target + 1))
-            desktop.action("focus-window", "--id", str(seed))
-            desktop.action("consume-window-into-column")
-            effects.append(
-                {"window_id": extra["restored_window_id"], "action": "consume-into-column"}
-            )
-        width = tiles[0].get("width")
-        if isinstance(width, (int, float)) and width > 0:
-            # After stacking, so every tile gets it. The saved width is the tile's; Niri's fixed
-            # column width is the window's, so subtract the seed's measured border decoration.
-            request = int(round(width - decoration(desktop, seed)))
-            if request > 0:
-                desktop.action("set-column-width", str(request))
-                effects.append({"window_id": seed, "action": "set-column-width", "width": request})
-    for entry in placed:
-        if entry.get("floating") and entry.get("restored_window_id") is not None:
-            wid = str(entry["restored_window_id"])
-            desktop.action("move-window-to-floating", "--id", wid)
-            position = entry.get("floating_position")
-            if isinstance(position, list) and len(position) == 2:
-                x, y = (str(int(round(value))) for value in position)
-                desktop.action("move-floating-window", "--id", wid, "-x", x, "-y", y)
-            effects.append({"window_id": entry["restored_window_id"], "action": "float"})
-    return effects
 
 
 def reopen(
@@ -304,6 +228,7 @@ def reopen(
     apply: bool,
     observe=None,
     spawn_timeout: float = SPAWN_TIMEOUT,
+    workspace_only: bool = False,
     entries=None,
     users=None,
 ) -> dict:
@@ -325,15 +250,31 @@ def reopen(
     with locks.operation_lock(identity, effectful=apply):
         current = observe()
         the_plan = plan(snapshot, current["windows"], entries=entries, users=users)
-        return _run(store, snapshot_key, desktop, current, the_plan, apply, spawn_timeout)
+        subscribe = getattr(desktop, "window_wake", None)
+        listen = apply and subscribe and any(not g.get("skip") for g in the_plan["groups"])
+        with subscribe(identity["niri_socket"]) if listen else nullcontext(None) as wake:
+            return _run(
+                store,
+                snapshot_key,
+                desktop,
+                current,
+                the_plan,
+                apply,
+                spawn_timeout,
+                workspace_only,
+                wake,
+            )
 
 
-def _run(store, snapshot_key, desktop, current, the_plan, apply, spawn_timeout) -> dict:
+def _run(
+    store, snapshot_key, desktop, current, the_plan, apply, spawn_timeout, workspace_only, wake
+) -> dict:
     receipt = {
         "schema": RESTORE_SCHEMA,
         "snapshot_digest": snapshot_key,
         "started_at": now(),
         "apply": apply,
+        "placement": "workspaces" if workspace_only else "exact",
         "protected_window_ids": the_plan["protected_window_ids"],
         "unknown_workspace_idx": the_plan["unknown_workspace_idx"],
         "groups": len(the_plan["groups"]),
@@ -356,6 +297,8 @@ def _run(store, snapshot_key, desktop, current, the_plan, apply, spawn_timeout) 
     placed: dict[int, list[dict]] = {}
     records = {id(s): row(s, groups.get(id(s))) for s in the_plan["slots"]}
     failures = sum(1 for s in the_plan["slots"] if s.get("status") == "not-reopened")
+    blocked_apps = {}
+    timings = receipt["group_timings_ms"] = []
     try:
         for number, group in enumerate(the_plan["groups"], 1):
             if group.get("skip"):
@@ -363,12 +306,48 @@ def _run(store, snapshot_key, desktop, current, the_plan, apply, spawn_timeout) 
                     records[id(slot)]["status"] = group["skip"]
                 failures += len(group["slots"]) if group["skip"] == "no-route" else 0
                 continue
+            if prior := blocked_apps.get(group["app_id"]):
+                for slot in group["slots"]:
+                    records[id(slot)]["status"] = prior
+                failures += len(group["slots"])
+                continue
+            start = desktop.monotonic()
+            before = desktop.windows()
+            # IDs seen before this launch cannot belong to it, even if their app ID matches.
+            protected.update(w["id"] for w in before if w["id"] not in known)
+            known.update(protected)
+            if group["kind"] == "app" and any(
+                w["id"] in protected and w.get("app_id") == group["app_id"] for w in before
+            ):
+                for slot in group["slots"]:
+                    records[id(slot)]["status"] = "already-running"
+                continue
+            dispatch = desktop.monotonic()
+            timing = {"group": number, "prelaunch_ms": round(1000 * (dispatch - start))}
+            timings.append(timing)
+            for slot in group["slots"]:
+                records[id(slot)]["status"] = "launch-outcome-unknown"
             desktop.spawn(spawn_argv(group))  # exactly once per group, never again
             receipt["effects"].append(
                 {"action": "spawn", "group": number, "route": group["route"], "at": now()}
             )
-            arrived = collect(desktop, known, group["app_id"], len(group["slots"]), spawn_timeout)
+            for slot in group["slots"]:
+                records[id(slot)]["status"] = "placement-unconfirmed"
+            launched = desktop.monotonic()
+            timing["spawn_ms"] = round(1000 * (launched - dispatch))
+            arrived, excess = collect(
+                desktop, known, group["app_id"], len(group["slots"]), spawn_timeout, wake, timing
+            )
+            placing = desktop.monotonic()
+            timing["collect_ms"] = round(1000 * (placing - launched))
             known.update(w["id"] for w in arrived)
+            if excess:
+                for slot in group["slots"]:
+                    records[id(slot)]["status"] = "ambiguous-windows"
+                blocked_apps[group["app_id"]] = "skipped-after-ambiguity"
+                protected.update(w["id"] for w in arrived)
+                failures += len(group["slots"])
+                continue
             for slot, window in zip(group["slots"], arrived):
                 record = records[id(slot)]
                 record["restored_window_id"] = window["id"]
@@ -390,22 +369,33 @@ def _run(store, snapshot_key, desktop, current, the_plan, apply, spawn_timeout) 
                 )
                 record["status"] = "placed"
                 placed.setdefault(slot["target_workspace_idx"], []).append(record)
+            if len(arrived) < len(group["slots"]):
+                # A delayed first launch must not fill a later launch of the same app.
+                blocked_apps[group["app_id"]] = "skipped-after-shortfall"
             for slot in group["slots"][len(arrived) :]:
                 records[id(slot)]["status"] = "not-detected"
                 failures += 1
-        for idx in sorted(placed):
-            receipt["effects"].extend(arrange_workspace(desktop, idx, placed[idx], protected))
-        for idx, name in sorted(the_plan["workspace_names"].items()):
-            if idx in placed:
-                desktop.action("set-workspace-name", "--workspace", str(idx), name)
-                receipt["effects"].append({"action": "set-workspace-name", "index": idx})
-        if focus is not None and any(w["id"] == focus for w in desktop.windows()):
+            timing["place_ms"] = round(1000 * (desktop.monotonic() - placing))
+        arranging = desktop.monotonic()
+        for idx in sorted(placed) if not workspace_only else ():
+            wid = arrange_workspace(desktop, idx, placed[idx], receipt["effects"])
+            if name := the_plan["workspace_names"].get(idx):
+                rename_workspace(desktop, idx, wid, name, receipt["effects"])
+        if (
+            not workspace_only
+            and focus is not None
+            and any(w["id"] == focus for w in desktop.windows())
+        ):
             desktop.action("focus-window", "--id", str(focus))
+        receipt["arrange_ms"] = round(1000 * (desktop.monotonic() - arranging))
         receipt["status"] = "reopened" if not failures else "reopened-partially"
     except Exception as exc:  # noqa: BLE001 - the receipt must record any interruption
         receipt["status"] = "interrupted"
         receipt["error_type"] = type(exc).__name__
         receipt["error"] = str(exc)
+    receipt["protected_window_ids"] = sorted(protected)
+    receipt["event_wakes"] = wake.wakes if wake else 0
+    receipt["event_stream"] = getattr(wake, "status", "not-subscribed")
     receipt["windows"] = [records[id(s)] for s in the_plan["slots"]]
     return finish(store, receipt, snapshot_key, failures)
 

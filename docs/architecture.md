@@ -87,7 +87,18 @@ or the timeout passes; there is no relaunch and no any-window fallback. Running 
 Each Ghostty window is its own launch with the user's configuration. Agents return only through an
 announced session. Trust is stated, not proved: an app is trusted to open its own windows, and a
 window of the same app ID that the user opens while its group is collecting could be adopted (stay
-idle during restore). Effect admission uses `operation_lock(effectful=True)`; see
+idle during restore). Before each launch a fresh window list excludes already-visible IDs. Excess
+candidates or missing windows block later groups of the same app ID rather than attributing a
+straggler to another launch. Neither a count match nor a wake event proves launch provenance.
+
+`window_wake` subscribes once per effectful run with runnable groups. A dedicated read-only socket
+provides bounded wake hints; split frames are buffered, unrelated events ignored, and a bad or lost
+stream falls back to the existing polling cadence without reconnecting. `reopen_collect` selects
+candidates only by full window queries, retaining the original serial ordering and monotonic quiet
+and timeout limits. Workspace-only placement opts out of all focus-based layout actions; it does not
+suppress application activation. The report map always depicts the saved layout.
+
+Effect admission uses `operation_lock(effectful=True)`; see
 [strict records](#strict-records).
 
 Incoherent fallback changes source selection only: it writes no pointers and retains explicit-digest
