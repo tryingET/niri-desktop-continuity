@@ -4,6 +4,23 @@ User-facing changes per release. Versions follow [semantic versioning](https://s
 before 1.0, a minor release may change CLI output or saved-state formats, and its entry says how.
 The release process is in [docs/release.md](docs/release.md).
 
+## [0.4.0] - 2026-11-25
+
+Exact restore remains the default. Existing captures and enabled units need no migration.
+
+- Serial restore now listens for Niri window events and rechecks the actual window list. If the
+  stream is unavailable, it falls back to polling without dispatching a launch twice. Receipts
+  include per-group timings. Restore protects windows seen before each launch, declines excess
+  same-app candidates, and skips unnecessary column moves.
+- `restore --apply --workspace-only` places windows on workspaces without reconstructing columns,
+  renaming workspaces, refocusing the original window, or opening the report. It is **not** a
+  guarantee that an app will not take focus or that a concurrent same-app launch is identifiable.
+  Stay idle during apply.
+- For uninterrupted typing at login, opt in with `autostart --enable --defer-restore`, repeating
+  your existing retention and timer settings. The service retains the selected snapshot digest;
+  it does not launch apps, move windows, or resume on its own. Preview and apply that **exact
+  digest** later, when idle. See [the deferred-login instructions](README.md#start-working-at-login-reopen-later).
+
 ## [0.3.3] - 2026-11-21
 
 Adds native Antigravity CLI (`agy`) session resume, multi-window Ghostty title/directory matching,
