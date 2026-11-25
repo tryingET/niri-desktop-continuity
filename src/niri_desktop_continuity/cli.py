@@ -19,7 +19,7 @@ from .restore_cli import run_restore
 from .store import Store
 
 
-def parser():
+def parser(*, short=False):
     root = argparse.ArgumentParser(description=__doc__)
     root.add_argument(
         "--version", action="version", version=f"niri-desktop-continuity {__version__}"
@@ -120,7 +120,16 @@ def parser():
     reopen.add_argument(
         "snapshot",
         nargs="?",
-        help="snapshot digest; default: the latest capture, or the last display-valid one",
+        help=(
+            "snapshot digest; default for manual NDC restore: this login’s deferred capture"
+            if short
+            else "snapshot digest; default: the latest capture, or the last display-valid one"
+        ),
+    )
+    reopen.add_argument(
+        "--from-login",
+        action="store_true",
+        help="use only this session’s successful deferred login capture (NDC restore default)",
     )
     restore_action = reopen.add_mutually_exclusive_group()
     restore_action.add_argument("--apply", action="store_true", help="reopen now; remain idle")
@@ -433,9 +442,15 @@ def _run_recovery(args, store):
     return value, 2 if value.get("status") in {"partial", "indeterminate"} else 0
 
 
-def main(argv=None):
+def short_main():
+    return main(short=True)
+
+
+def main(argv=None, *, short=False):
     argv = list(sys.argv[1:] if argv is None else argv)
-    args = parser().parse_args(argv)
+    args = parser(short=short).parse_args(argv)
+    if short and args.command == "restore" and args.snapshot is None and not args.at_login:
+        args.from_login = True
     if args.command == "hook":
         return run_hook(args)
     try:

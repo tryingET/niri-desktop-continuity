@@ -17,8 +17,15 @@ def run_restore(args, store):
         raise ValueError(
             "--defer requires --at-login without --apply, --workspace-only or --no-open"
         )
+    source = args.snapshot
+    if getattr(args, "from_login", False):
+        from .login_source import resolve
+
+        if source is not None or args.at_login or defer:
+            raise ValueError("--from-login conflicts with a digest, --at-login or --defer")
+        source = resolve(store)
     desktop = LiveDesktop()
-    selection = select_snapshot(store, args.snapshot)
+    selection = select_snapshot(store, source)
     key = selection.digest
     if selection.fallback_reason is not None:
         print(json.dumps(selection.metadata(), sort_keys=True), file=sys.stderr)
@@ -38,7 +45,8 @@ def run_restore(args, store):
                     raise ValueError("the session stayed locked for 10 minutes; nothing reopened")
                 desktop.sleep(2.0)
     if args.at_login or selection.fallback_reason is not None:
-        if selection.same_instance(compositor_identity()):
+        current = compositor_identity()
+        if selection.same_instance(current):
             return {
                 "status": "same-compositor-instance",
                 "snapshot_digest": key,
@@ -52,7 +60,9 @@ def run_restore(args, store):
         if not readiness(selection.snapshot)["ready"]:
             raise ValueError("saved snapshot is not display-valid; refusing deferral")
         # Retention only. Nothing consumes this pointer as an instruction to execute.
-        store.pointer("last-deferred", key)
+        from .login_source import remember
+
+        remember(store, key, current)
         return {
             "status": "deferred",
             "snapshot_digest": key,

@@ -21,6 +21,7 @@ Homepage = "https://github.com/tryingET/niri-desktop-continuity"
 Issues = "https://github.com/tryingET/niri-desktop-continuity/issues"
 
 [project.scripts]
+NDC = "niri_desktop_continuity.cli:short_main"
 niri-desktop-continuity = "niri_desktop_continuity.cli:main"
 
 [dependency-groups]

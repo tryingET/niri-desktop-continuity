@@ -8,6 +8,8 @@ The release process is in [docs/release.md](docs/release.md).
 
 Exact restore remains the default. Existing captures and enabled units need no migration.
 
+- `NDC restore` previews the capture retained by this login; `NDC restore --apply` reopens it.
+  No copying a digest and no substitution of a newer timer capture.
 - Serial restore now listens for Niri window events and rechecks the actual window list. If the
   stream is unavailable, it falls back to polling without dispatching a launch twice. Receipts
   include per-group timings. Restore protects windows seen before each launch, declines excess

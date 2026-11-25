@@ -132,7 +132,20 @@ niri-desktop-continuity autostart --enable --defer-restore --keep-days 3
 ```
 
 At login the service selects and retains the previous capture. It does not launch apps, move
-windows, open a report, or wait to act when you become idle. Periodic capture still runs. Look for
+windows, open a report, or wait to act when you become idle. Periodic capture still runs. After login, use the short command (uppercase on Linux):
+
+```sh
+NDC restore           # preview this login’s retained desktop; launches nothing
+NDC restore --apply   # reopen it when ready to stay idle
+```
+
+This is the same restore engine as `niri-desktop-continuity restore --from-login`. Without a
+digest the manual short command requires the matching successful systemd user-service invocation,
+boot and Niri compositor; it refuses stale or missing evidence instead of using the latest timer
+capture. An explicit digest still selects exactly that capture. The long command’s existing default
+has not changed. For a non-default store use `NDC --state-root PATH restore`.
+
+For older unbound captures or to inspect the source manually, look for
 `"status": "deferred"` and its `snapshot_digest` in **this boot’s** service output:
 
 ```sh

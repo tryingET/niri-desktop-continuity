@@ -411,3 +411,79 @@ def test_deferred_autostart_cli_passes_opt_in_only_with_enable(sandbox, monkeypa
     assert cli.main(argv + ["--disable"]) == 2 and calls == []
     assert cli.main(argv + ["--enable"]) == 0
     assert calls[0]["defer_restore"] is True and calls[0]["state_root"] == sandbox.store.root
+
+
+def test_short_restore_tracks_only_this_login(sandbox, monkeypatch, capsys):
+    from niri_desktop_continuity import login_source
+
+    iid = "a" * 32
+    monkeypatch.setenv("INVOCATION_ID", iid)
+    monkeypatch.setattr(login_source, "completed_invocation", lambda: iid)
+    monkeypatch.setattr(login_source, "compositor_identity", lambda: dict(sandbox.identity))
+    first = sandbox.store.save_snapshot(snapshot(12))
+    sandbox.identity["boot_id"] = "this-boot"
+    assert cli.main([*sandbox.argv, "--at-login", "--defer"]) == 0
+    assert json.loads(capsys.readouterr().out)["snapshot_digest"] == first
+    sandbox.store.save_snapshot(snapshot(23))
+    for short, extra, expected in [(True, [], 12), (False, ["--from-login"], 12), (False, [], 23)]:
+        assert cli.main([*sandbox.argv, *extra], short=short) == 0
+        assert json.loads(capsys.readouterr().out)["windows"][0]["window_id"] == expected
+    for update in ("boot", "compositor", "invocation", "missing", "unbound"):
+        with monkeypatch.context() as mp:
+            if update == "invocation":
+                mp.setattr(login_source, "completed_invocation", lambda: "b" * 32)
+            elif update == "boot":
+                mp.setitem(sandbox.identity, "boot_id", "next-boot")
+            elif update == "compositor":
+                mp.setitem(sandbox.identity, "socket_inode", 123)
+            elif update == "missing":
+                sandbox.store.path("snapshots", first).unlink()
+            else:
+                sandbox.store.pointer("last-deferred", sandbox.store.pointer("latest-observed"))
+            sandbox.calls.clear()
+            assert cli.main([*sandbox.argv, "--apply"], short=True) == 2
+            assert not sandbox.calls
+            assert json.loads(capsys.readouterr().err)["status"] == "error"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        None,
+        "ActiveState=active",
+        "ConditionResult=no",
+        "Result=exit-code",
+        "InvocationID=",
+        "InvocationID=" + "0" * 32,
+        "ExecMainStatus=1",
+    ],
+)
+def test_only_completed_current_service_selectable(change, monkeypatch):
+    from niri_desktop_continuity import login_source
+
+    iid = "d" * 32
+    lines = [
+        "LoadState=loaded",
+        "ActiveState=inactive",
+        "SubState=dead",
+        "ConditionResult=yes",
+        "Result=success",
+        "ExecMainStatus=0",
+        "InvocationID=" + iid,
+    ]
+    if change:
+        lines = [
+            change if line.partition("=")[0] == change.partition("=")[0] else line for line in lines
+        ]
+
+    def show(cmd, **kwargs):
+        assert cmd[:4] == ["systemctl", "--user", "show", "niri-desktop-continuity-restore.service"]
+        assert kwargs["check"] and kwargs["timeout"] == 5
+        return SimpleNamespace(stdout="\n".join(lines))
+
+    monkeypatch.setattr(login_source.subprocess, "run", show)
+    if change:
+        with pytest.raises(ValueError, match="No verified deferred capture"):
+            login_source.completed_invocation()
+    else:
+        assert login_source.completed_invocation() == iid

@@ -86,6 +86,10 @@ def reconstruction_smoke(scratch, python, env):
         ).strip()
     )
     console = python.parent / "niri-desktop-continuity"
+    short = python.parent / "NDC"
+    assert subprocess.check_output(
+        [str(short), "--version"], cwd=scratch, env=env
+    ) == subprocess.check_output([str(console), "--version"], cwd=scratch, env=env)
     # Opaque already-scoped references, not a synthetic claim of native app support.
     three_refs = ("1" * 64, "2" * 64, "3" * 64)
     cases = (

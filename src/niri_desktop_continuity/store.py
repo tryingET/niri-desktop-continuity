@@ -277,7 +277,7 @@ class Store:
             raise ValueError("artifact integrity mismatch")
         return value
 
-    def pointer(self, name: str, key: str | None = None) -> str | None:
+    def pointer(self, name: str, key: str | None = None, *, login=None) -> str | None:
         if name not in {
             "latest-observed",
             "last-display-valid",
@@ -298,7 +298,12 @@ class Store:
             return value
         self.get("snapshots", key)
         temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}")
-        self._create(temporary, (json.dumps({"snapshot_digest": key}) + "\n").encode())
+        record = {"snapshot_digest": key}
+        if login is not None:
+            if name != "last-deferred":
+                raise ValueError("login binding is only valid on a deferred pointer")
+            record["login"] = login
+        self._create(temporary, (json.dumps(record) + "\n").encode())
         os.replace(temporary, path)
         self._sync_dir(path.parent)
         return key
