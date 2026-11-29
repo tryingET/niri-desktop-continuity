@@ -16,19 +16,15 @@ Alpha, for niri on Linux only.
 
 ## Video tour
 
-**Planned reboot. Sudden blackout. A way back.**
+**Your keyboard comes first.** After a reboot, opt-in deferred login holds a saved desktop
+without opening it. Type now, preview with `NDC restore`, and reopen when you are ready.
 
-[![Watch the 52-second video tour: snapshot your desktop, plan an OS update or face an unexpected power cut, then reopen supported windows from a usable saved snapshot. Preview: the fabricated result page.](https://raw.githubusercontent.com/tryingET/niri-desktop-continuity/main/docs/assets/reopen-result.png)](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/announce/niri-desktop-continuity-0.3.2.mp4)
+[![Watch the 39-second 0.4.0 film: a saved desktop held like a ticket, with the keyboard free after login.](https://raw.githubusercontent.com/tryingET/niri-desktop-continuity/main/docs/assets/keyboard-first.png)](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/announce/niri-desktop-continuity-0.4.0.mp4)
 
-**[Watch the 52-second tour](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/announce/niri-desktop-continuity-0.3.2.mp4)**
-— MP4, no audio, fabricated demo desktop. Click the preview above or this link to open the video.
-The snapshot saves desktop layout and reopen recipes, not the OS or application memory. You install
-the OS updates with your normal tools; this tool reopens your desktop afterward. Or the power cuts
-out while you are working: a usable snapshot saved beforehand can provide a way back after boot.
-
-<sub>The preview shows the page that opens when the reopen is over. Thunderbird had started itself,
-Brave reopened two of its three windows, and the two windows that are never replayed stayed
-closed.</sub>
+**[Watch the 39-second film](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/announce/niri-desktop-continuity-0.4.0.mp4)**
+· [Four short chapter clips and transcript](docs/announce/README.md#040-your-keyboard-comes-first)
+· [Earlier tour: reboot or power loss](docs/announce/niri-desktop-continuity-0.3.2.mp4).
+All films are silent, fabricated demonstrations. Stay idle during an explicit apply; it can take focus.
 
 ## Why not suspend or hibernate?
 

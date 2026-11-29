@@ -1,10 +1,38 @@
 ---
-summary: "The 0.3.2 snapshot, OS-update and reboot tour, and how to render it with Director."
+summary: "Release films, individual chapter clips and reproducible Director rendering instructions."
 read_when:
   - "You make or update an announcement video for a release."
 ---
 
 # Announcement video
+
+## 0.4.0: Your keyboard comes first
+
+[Watch the film (39 s)](niri-desktop-continuity-0.4.0.mp4). Silent, 1440×810, 24 fps, H.264.
+A perforated ticket represents the login capture; the barcode and window tiles are illustrations,
+not real data. Each clip starts on its own chapter and can be watched without the others.
+
+| Clip | On-screen story (plain-text equivalent) |
+|---|---|
+| [HOLD · 0–9 s](niri-desktop-continuity-0.4.0-hold.mp4) | Your keyboard comes first. In opt-in deferred mode, login holds the capture; nothing launches. Type now; reopen later. |
+| [TICKET · 9–20 s](niri-desktop-continuity-0.4.0-ticket.mp4) | A newer timer save arrives. The login ticket stays selected. `NDC restore` previews it; `NDC restore --apply` reopens it when you are idle. |
+| [SIGNAL · 20–29 s](niri-desktop-continuity-0.4.0-signal.mp4) | Launch one group. A window event wakes restore; the window list confirms what appeared. Without a stream, poll instead of launching again. Timings go in the receipt. |
+| [PLACE · 29–39 s](niri-desktop-continuity-0.4.0-place.mp4) | `--workspace-only` skips rebuilding the columns and opening the report. An app can still take focus during apply. Install with `pipx install niri-desktop-continuity`. |
+
+To reproduce it, use [Director](https://github.com/stepupgaming/director) with the bundled Inter
+and JetBrains Mono fonts (renderer tested: 0.1.2), Python 3 and FFmpeg with libx264. From the repo
+root, give the exporter the engine binary, Director source checkout, a **new** build directory and
+an output directory. It refuses to overwrite existing film files. No desktop or network is used.
+
+```sh
+bash docs/announce/export_040.sh "$ENGINE" "$DIRECTOR_CHECKOUT" "$BUILD_DIR" "$OUTPUT_DIR"
+```
+
+[`build_040.py`](build_040.py) is the scene source; [the exporter](export_040.sh) checks the
+composition, renders once, trims by frame number and encodes the individual clips. Inspect the
+actual decoded clips as well as the checker output; no distribution or release tag is required to render.
+
+## 0.3.2: Snapshot, update, reboot
 
 [`niri-desktop-continuity-0.3.2.mp4`](niri-desktop-continuity-0.3.2.mp4) is the 52-second tour:
 1920x1080, 30 fps, H.264 in standard video range, no audio. Its story is **Save your place. Update

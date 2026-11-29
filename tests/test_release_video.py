@@ -104,3 +104,21 @@ def test_video_is_attached_at_immutable_release_creation(tmp_path, video):
     }
     assert "--verify-tag" in actual and "--notes-file" in actual
     assert not any("*" in arg for arg in actual)
+
+
+def test_keyboard_first_film_matches_four_independently_playable_chapters(monkeypatch):
+    announce = WORKFLOW.parents[2] / "docs/announce"
+    monkeypatch.syspath_prepend(str(announce))
+    html = runpy.run_path(str(announce / "build_040.py"))["build"]()
+    exporter = (announce / "export_040.sh").read_text()
+    # Hand-authored edit list. A boundary change in either film or exporter needs both checks.
+    chapters = [("hold", 0, 9), ("ticket", 9, 20), ("signal", 20, 29), ("place", 29, 39)]
+    assert 'data-fps="24" data-duration="39"' in html
+    assert "export_cut '' 0 936" in exporter
+    for name, start, stop in chapters:
+        assert f'id="{name}" data-start="{start}" data-duration="{stop - start}"' in html
+        assert f"export_cut '-{name}' {24 * start} {24 * stop}" in exporter
+        assert (announce / f"niri-desktop-continuity-0.4.0-{name}.mp4").is_file()
+    assert html.index("NDC restore<") < html.index("NDC restore --apply<")
+    assert "LATER TIMER SAVE" in html and "SAVE B  /  NOT SELECTED" in html
+    assert "Stay idle during apply: an app can still take focus." in html
