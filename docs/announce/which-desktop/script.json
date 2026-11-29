@@ -1,0 +1,11 @@
+[
+  {"id":"boot","text":"You log back in. The keyboard is yours.","anchor":"keyboard"},
+  {"id":"defer","text":"With deferred login, nothing opens.","anchor":"nothing"},
+  {"id":"ticket","text":"Your saved desktop is held like a ticket.","anchor":"ticket"},
+  {"id":"newer","text":"A newer save arrives.","anchor":"arrives"},
+  {"id":"choice","text":"But restore keeps this one.","anchor":"this"},
+  {"id":"preview","text":"First, preview. Your windows stay put.","anchor":"preview"},
+  {"id":"apply","text":"When you are ready, apply.","anchor":"apply"},
+  {"id":"settle","text":"Let the windows settle before you type.","anchor":"settle"},
+  {"id":"end","text":"Your place, on your time.","anchor":"time"}
+]

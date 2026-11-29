@@ -24,7 +24,9 @@ without opening it. Type now, preview with `NDC restore`, and reopen when you ar
 **[Watch the 39-second film](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/announce/niri-desktop-continuity-0.4.0.mp4)**
 · [Four short chapter clips and transcript](docs/announce/README.md#040-your-keyboard-comes-first)
 · [Earlier tour: reboot or power loss](docs/announce/niri-desktop-continuity-0.3.2.mp4).
-All films are silent, fabricated demonstrations. Stay idle during an explicit apply; it can take focus.
+Prefer a spoken explanation? **[Which desktop comes back?](docs/announce/which-desktop.mp4)** shows
+why a newer timer save does not replace the login selection. The English captions highlight each
+spoken word. All desktops shown are illustrations. Stay idle during an explicit apply; it can take focus.
 
 ## Why not suspend or hibernate?
 

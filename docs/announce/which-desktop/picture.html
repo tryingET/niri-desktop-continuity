@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Which desktop comes back? · NDC</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;background:#101d24;color:#fffaeb;width:100%;height:100%;overflow:hidden}svg{width:100vw;height:100vh;display:block;font-family:'Adwaita Sans',sans-serif}text{white-space:pre} .mono{font-family:'Adwaita Mono',monospace;font-weight:600;letter-spacing:.6px}.ink{fill:#172a30}.light{fill:#f5f2df}.caps{font-family:'Adwaita Mono',monospace;font-size:15px;letter-spacing:1.5px;font-weight:700}
+</style>
+<svg viewBox="0 0 1280 720" role="img" aria-label="An illustrated guide to holding and reopening a Niri desktop">
+<defs>
+ <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="#829d9a" stroke-opacity=".11"/></pattern>
+ <pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M-2 2l4-4M0 9l9-9m-2 11 4-4" stroke="#8ad1bd" opacity=".22"/></pattern>
+ <linearGradient id="paper" x2="1" y2=".9"><stop stop-color="#fff8d6"/><stop offset="1" stop-color="#f0ce85"/></linearGradient>
+ <linearGradient id="wash"><stop stop-color="#193239"/><stop offset="1" stop-color="#12252c"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#254b49"/><stop offset="1" stop-color="#12232c"/></radialGradient>
+ <clipPath id="artclip"><rect x="582" y="112" width="648" height="421" rx="22"/></clipPath>
+</defs>
+<rect width="1280" height="720" fill="#101d24"/><path d="M46 80H1234M46 562H1234" stroke="#496069"/>
+<g transform="translate(50 23)"><rect width="51" height="37" rx="9" fill="#d5f5da"/>
+<path d="M9 25V12h6l7 13V12m7 0v13h7l6-7-6-6z" stroke="#193139" stroke-width="2.8" fill="none"/></g>
+<text x="120" y="50" font-size="23" fill="#f4f0df" font-weight="700">Niri Desktop Continuity</text>
+<text x="1230" y="48" text-anchor="end" class="caps" fill="#bdd3cd">FIELD GUIDE   /   0.4.0</text>
+<rect x="582" y="112" width="648" height="421" rx="22" fill="url(#glow)"/><rect x="582" y="112" width="648" height="421" rx="22" fill="url(#grid)" stroke="#456068"/>
+<g id="left"></g><g clip-path="url(#artclip)" id="art"></g>
+<rect x="46" y="583" width="1188" height="77" rx="15" fill="#22343a"/><g id="caps"></g>
+<text x="50" y="696" class="mono" font-size="14" fill="#a9c2bf">ILLUSTRATED DESKTOP  ·  SYNTHETIC NARRATION</text><g id="meter"></g></svg>
+<script>
+const T=__TIMELINE__, s=T.scenes, W=['boot','defer','ticket','newer','choice','preview','apply','settle','end'];
+const C={milk:'#f6eed8',amber:'#ffcf77',mint:'#9eeac4',ink:'#152a30',faint:'#adcbc4',gray:'#779198',dark:'#284149'};
+const clamp=x=>Math.min(1,Math.max(0,x)), smooth=x=>{x=clamp(x);return x*x*(3-2*x)}, p=(t,a,b)=>smooth((t-a)/b);
+const esc=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const text=(x,y,msg,size,col,atts='')=>`<text x="${x}" y="${y}" font-size="${size}" fill="${col}" ${atts}>${esc(msg)}</text>`;
+const mono=(x,y,msg,size,col,atts='')=>text(x,y,msg,size,col,'class="mono" '+atts);
+const rect=(x,y,w,h,r,c,extra='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}" ${extra}/>`;
+const line=(a,b,c,d,col,w=2)=>`<path d="M${a} ${b}L${c} ${d}" stroke="${col}" stroke-width="${w}" fill="none"/>`;
+const group=(x,y,inside,at='')=>`<g transform="translate(${x} ${y})" ${at}>${inside}</g>`;
+const word=(i,w)=>s[i].words.find(a=>a.word.toLowerCase().replace(/[^a-z]/g,'')===w).start;
+const shots=[['01   /   RETURN','Back at','your desk.','After a reboot'],['01   /   RETURN','Type first.','Reopen later.','Opt-in deferred login'],['02   /   HOLD','Keep your','place.','One capture held for this login'],['02   /   HOLD','Newer save.','Same ticket.','Timer saves can keep coming'],['02   /   HOLD','Which one','comes back?','The capture held at login'],['03   /   INSPECT','Look before','you open.','NDC restore'],['04   /   REOPEN','Ready to','reopen?','NDC restore --apply'],['04   /   REOPEN','Let windows','settle.','Stay idle during apply'],['05   /   CONTINUE','Your place.','Your time.','Niri Desktop Continuity']];
+function titles(i){let [n,a,b,sub]=shots[i],code=i===5||i===6;return mono(50,158,n,19,C.mint)+text(46,259,a,61,C.milk,'font-weight="750" letter-spacing="-2"')+text(46,328,b,61,C.milk,'font-weight="750" letter-spacing="-2"')+line(51,372,127,372,C.amber,4)+(code?rect(49,404,i===5?283:409,55,8,'#f6d992')+mono(67,439,sub,26,C.ink):text(50,435,sub,26,C.faint,'font-weight="550"'));}
+// The three marks act as identities: a folded sheet, a plot, and a terminal prompt.
+function tiles(k,col=C.ink){let out='';for(let j=0;j<3;j++){let x=j*77;out+=group(x,0,rect(0,0,67,57,5,'none',`stroke="${col}" stroke-width="2.5"`)+line(1,11,65,11,col)+[line(12,25,47,25,col)+line(12,34,53,34,col)+line(12,43,37,43,col),`<path d="M9 45l13-12 10 4 11-16 13 7" fill="none" stroke="${col}" stroke-width="3"/>`,`<path d="M13 24l8 7-8 8m13 0h13" fill="none" stroke="${col}" stroke-width="3"/>`][j],`opacity="${.19+.81*clamp(k-j)}"`);}return out;}
+function ticket(x,y,scale,kind,rot,selected){let prime=kind==='login',col=prime?C.ink:'#acc2c0',fill=prime?'url(#paper)':'#2a4047';let barcode='';for(let j=0;j<23;j++)barcode+=rect(272+(j%8)*5,16+Math.floor(j/8)*30,(j*7%3)+1,23,0,col);
+let paper=`<path d="M12 0H309Q321 0 321 12V53a9 9 0 0 0 0 18v38q0 12-12 12H12q-12 0-12-12V71a9 9 0 0 0 0-18V12Q0 0 12 0Z" fill="${fill}" stroke="${prime?'#f7dea8':'#587174'}" stroke-width="1.8"/>`;
+return `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${scale})">${paper}<path d="M259 2v117" stroke="${col}" opacity=".6" stroke-dasharray="4 4"/>${mono(17,25,prime?'A   /   LOGIN CAPTURE':'B   /   TIMER SAVE',16,col)}${prime?group(19,43,tiles(3,col),'transform-origin="0 0"'):group(19,44,rect(0,0,124,48,3,'none',`stroke="${col}" stroke-width="2"`)+line(3,55,77,55,col))}${barcode}${selected?`<path d="M-8 -7h35m-35 0v22m336 111h-35m35 0v-22" fill="none" stroke="${C.mint}" stroke-width="4"/>`:''}</g>`;}
+function screen(x,y,w,h,title,fill='url(#wash)'){return group(x,y,rect(0,0,w,h,11,'#0e2229',`stroke="#73928f" stroke-width="2"`)+rect(7,35,w-14,h-42,6,fill)+mono(16,24,title,14,C.faint)+[0,1,2].map(j=>`<circle cx="${w-23-j*14}" cy="19" r="3.2" fill="${j===0?C.mint:'#587375'}"/>`).join(''));}
+function stamp(x,y,label,wide=195){return group(x,y,rect(0,0,wide,34,17,'#16372f',`stroke="${C.mint}"`)+mono(14,23,label,15,C.mint));}
+function art(i,t){let v='';if(i<2){let hit=p(t,word(0,'keyboard'),.5);v+=screen(651,170,510,278,'LIVE    /    AFTER LOGIN');let xx=702;v+=mono(xx,275,'›',41,C.mint)+rect(xx+41,247,19,36,2,C.amber,`opacity="${Math.floor(t*1.7)%2===0?1:.35}"`);v+=group(702,329,Array.from({length:11},(_,j)=>rect(j*35,0,29,22,4,j===1&&hit>.5?C.amber:'#395459')).join('')+rect(114,31,159,13,4,'#395459'));if(i===1&&t>=word(1,'nothing'))v+=stamp(818,428,'0  WINDOWS LAUNCHED',232);}
+else if(i<=5){let q=p(t,word(2,'ticket'),.48),r=p(t,word(3,'arrives'),.45),pick=p(t,word(4,'this'),.34);let x=673+22*q,y=271-53*q;v+=mono(613,149,'CAPTURE INDEX',14,C.faint);if(i===2&&q<1)v+=group(682,244,tiles(3,C.mint),`opacity="${1-q}"`);v+=`<g opacity="${q}">${ticket(x,y,1.25,'login',-3,!!pick)}</g>`;if(r>0)v+=`<g opacity="${r}">${ticket(822+(1-r)*135,375,.92,'timer',4,false)}</g>`;if(pick>0)v+=`<g opacity="${pick}">${stamp(686,180,'✓  HELD FOR LOGIN',224)}</g>`;if(i===5&&t>=word(5,'preview'))v+=mono(623,510,'PREVIEW ONLY   /   NO LAUNCH',17,C.mint);}
+else{let a=p(t,word(6,'apply'),.7),b=p(t,word(7,'settle'),.6);v+=screen(625,164,563,300,'WORKSPACE    /    HOME');let coords=[[0,0,158,'NOTES','#ddbf85'],[171,0,144,'PLOT','#85d2bc'],[330,0,147,'SHELL','#b1c4d3']];coords.forEach(([x,y,w,name,color],j)=>{let f=p(t,word(6,'apply')+.16*j,.65);if(f<=0)return;let mark=[`<path d="M15 0h91M15 17h105M15 34h78M15 51h86"/>`,`<path d="M12 47l25-15 16 7 21-28 38 7"/>`,`<path d="M13 10l21 16-21 16m33 1h31"/>`][j];v+=group(663+x,231+(1-f)*48,rect(0,0,w,157,7,color)+mono(11,27,name,16,C.ink)+line(1,38,w-1,38,C.ink)+group(5,69,mark,`stroke="${C.ink}" stroke-width="4" fill="none"`),`opacity="${f}"`);});if(b>0)v+=stamp(794,430,'✓  PLACED',156);if(i===8)v+=mono(640,508,'SUPPORTED WINDOWS   /   ILLUSTRATION',14,C.faint);}
+return v;}
+const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');function captions(sc,t){ctx.font='600 28px "Adwaita Sans", sans-serif';let ws=sc.words,widths=ws.map(w=>ctx.measureText(w.word).width),gap=9,total=widths.reduce((a,b)=>a+b,0)+(ws.length-1)*gap;let x=(1280-total)/2,out='';for(let j=0;j<ws.length;j++){let active=t>=ws[j].start&&t<ws[j].end;if(active)out+=rect(x-4,601,widths[j]+8,44,6,C.amber);out+=text(x,633,ws[j].word,28,active?C.ink:C.milk,'font-weight="600"');x+=widths[j]+gap;}return out;}
+window.seek=t=>{let i=Math.max(0,s.findLastIndex(a=>t>=a.start)),sc=s[i];document.querySelector('#left').innerHTML=titles(i);document.querySelector('#art').innerHTML=art(i,t);document.querySelector('#caps').innerHTML=captions(sc,t);document.querySelector('#meter').innerHTML=s.map((_,j)=>rect(904+36*j,687,28,5,2,j<=i?C.mint:'#385159')).join('');};document.fonts.ready.then(()=>{window.seek(0);window.__ready=true;});</script>

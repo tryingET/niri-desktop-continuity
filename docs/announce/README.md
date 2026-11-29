@@ -6,6 +6,18 @@ read_when:
 
 # Announcement video
 
+## Which desktop comes back?
+
+[Watch the narrated film](which-desktop.mp4). In an **opt-in deferred login**, capture A is
+held for that login. Watch a newer timer capture B arrive. Which will `NDC restore` preview?
+The picture answers on the word **this**. `NDC restore --apply` is a separate, explicit action;
+wait until it finishes before typing. This illustrates the ordinary successful login path; the
+shortcut refuses if the retained source cannot be verified. No real session appears or runs.
+
+English synthetic narration with word-highlighted open captions. The [transcript](which-desktop/script.json)
+is also the source of every spoken word. Direct HTML/SVG in Chromium, not Director or a live
+screen recording. Production instructions are [beside the source](which-desktop/README.md).
+
 ## 0.4.0: Your keyboard comes first
 
 [Watch the film (39 s)](niri-desktop-continuity-0.4.0.mp4). Silent, 1440×810, 24 fps, H.264.
