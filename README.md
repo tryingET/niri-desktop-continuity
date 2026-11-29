@@ -10,23 +10,20 @@ widths. Coding-agent conversations in [Ghostty](https://ghostty.org) resume by i
 Windows it knows it cannot reopen safely, such as X11 apps and agent tabs without a known session,
 stay closed and are reported. This reconstructs a desktop; it does not restore process memory.
 
-It is a single command-line tool built on Python's standard library. Once you opt in, it saves your
-desktop every 15 minutes and reopens it at login. It runs no daemon and makes no network requests.
-Alpha, for niri on Linux only.
+It is a Python command-line tool for niri on Linux. Opt in to periodic saves (every 15 minutes by
+default), then choose what happens at login: reopen automatically, or hold the capture so you can
+start typing immediately and reopen later. No daemon or network requests.
 
 ## Video tour
 
-**Your keyboard comes first.** After a reboot, opt-in deferred login holds a saved desktop
-without opening it. Type now, preview with `NDC restore`, and reopen when you are ready.
+**[Which desktop comes back? Narrated, 35 seconds](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/announce/which-desktop.mp4)**
+— see why `NDC restore` still previews the desktop held at login after a newer timer save arrives.
+English narration and word-highlighted captions; all desktops shown are illustrations.
 
-[![Watch the 39-second 0.4.0 film: a saved desktop held like a ticket, with the keyboard free after login.](https://raw.githubusercontent.com/tryingET/niri-desktop-continuity/main/docs/assets/keyboard-first.png)](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/announce/niri-desktop-continuity-0.4.0.mp4)
+[![Watch the silent 39-second tour: Your keyboard comes first](https://raw.githubusercontent.com/tryingET/niri-desktop-continuity/main/docs/assets/keyboard-first.png)](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/announce/niri-desktop-continuity-0.4.0.mp4)
 
-**[Watch the 39-second film](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/announce/niri-desktop-continuity-0.4.0.mp4)**
-· [Four short chapter clips and transcript](docs/announce/README.md#040-your-keyboard-comes-first)
-· [Earlier tour: reboot or power loss](docs/announce/niri-desktop-continuity-0.3.2.mp4).
-Prefer a spoken explanation? **[Which desktop comes back?](docs/announce/which-desktop.mp4)** shows
-why a newer timer save does not replace the login selection. The English captions highlight each
-spoken word. All desktops shown are illustrations. Stay idle during an explicit apply; it can take focus.
+[Silent tour, four standalone clips and transcripts](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/announce/README.md)
+· [Earlier tour: reboot or power loss](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/announce/niri-desktop-continuity-0.3.2.mp4).
 
 ## Why not suspend or hibernate?
 
@@ -95,85 +92,54 @@ niri-desktop-continuity preview    # prints the path of an offline HTML page; op
 
 The page's **After a reboot** section lists every saved window with its saved reopen recipe (kind,
 command and directory) or the reason it will not reopen. Your routes and desktop entries can change
-the command that actually runs; `restore` without `--apply` shows the plan for the current desktop.
+the command that actually runs. `niri-desktop-continuity restore` shows the plan without launching anything.
 
 ![The "After a reboot" section of the preview for the same demo desktop: 21 of 23 reopen; an unregistered Claude session and an X11 IDE will not, each with its reason](https://raw.githubusercontent.com/tryingET/niri-desktop-continuity/main/docs/assets/preview-after-reboot.png)
 
-**2. Turn on the automatic save and reopen.**
+**2. Choose what happens at login.** Run **one** of these commands. Both start the same periodic
+capture timer; neither reopens anything at enable time.
 
-```sh
-niri-desktop-continuity autostart --enable --keep-days 3
-```
+| At the next login | Enable it now |
+|---|---|
+| **Reopen automatically** (default when enabled). Stay idle until placement finishes. | `niri-desktop-continuity autostart --enable --keep-days 3` |
+| **Start working immediately.** Hold the chosen capture; launch nothing until you ask. | `niri-desktop-continuity autostart --enable --defer-restore --keep-days 3` |
 
-This writes three systemd user units and starts the timer. The timer captures every 15 minutes and
-keeps the captures of the 3 most recent days that have any, plus every capture a receipt or pointer
-still names. The restore service reopens at login. `autostart` alone shows whether the units are
-installed and enabled; `autostart --disable` removes them and keeps your captures.
+These examples keep the three most recent days with captures, plus snapshots still referenced by
+the tool. To switch modes, enable again with your desired `--keep-days` and `--interval-minutes`
+settings. `autostart --disable` removes the units but keeps your captures.
 
-**3. Reboot.** Before a planned reboot, save the last few minutes too:
+**3. Save before a planned reboot.** With the display on, run:
 
 ```sh
 systemctl --user start niri-desktop-continuity-capture.service
 ```
 
-At login the restore service waits for niri, and for you to unlock if the session is locked, then
-reopens your latest capture. Keep your hands off the keyboard and mouse until the run is over: niri
-has no atomic focus-and-move, so input during the run can send a column to the wrong place. When it
-is over, its result page opens; if none opens, the journal below says why.
+At login the service selects a usable capture. If the last observation had no usable display,
+it can select an older, display-valid capture instead. In automatic mode it waits for Niri and
+unlock, then reopens supported windows. **Stay idle during apply**: new apps can take focus, and
+Niri's focus and column-move actions are not atomic.
 
 ### Start working at login, reopen later
 
-If you want the keyboard immediately, opt in to **deferred login** instead of automatic reopen:
-
-```sh
-niri-desktop-continuity autostart --enable --defer-restore --keep-days 3
-```
-
-At login the service selects and retains the previous capture. It does not launch apps, move
-windows, open a report, or wait to act when you become idle. Periodic capture still runs. After login, use the short command (uppercase on Linux):
+In **deferred** mode, nothing launches, moves, or opens a result page at login. There is no idle
+timer that later starts restore. Use uppercase `NDC` after login:
 
 ```sh
 NDC restore           # preview this login’s retained desktop; launches nothing
-NDC restore --apply   # reopen it when ready to stay idle
+NDC restore --apply   # reopen that same capture when ready to stay idle
 ```
 
-This is the same restore engine as `niri-desktop-continuity restore --from-login`. Without a
-digest the manual short command requires the matching successful systemd user-service invocation,
-boot and Niri compositor; it refuses stale or missing evidence instead of using the latest timer
-capture. An explicit digest still selects exactly that capture. The long command’s existing default
-has not changed. For a non-default store use `NDC --state-root PATH restore`.
-
-For older unbound captures or to inspect the source manually, look for
-`"status": "deferred"` and its `snapshot_digest` in **this boot’s** service output:
-
-```sh
-journalctl --user -b -u niri-desktop-continuity-restore.service -o cat
-```
-
-Copy that exact digest. Later, substituting it for `DIGEST`, run:
-
-```sh
-niri-desktop-continuity restore DIGEST             # see what would reopen now
-niri-desktop-continuity restore DIGEST --apply     # only when you can stay idle
-```
-
-Use the same `--state-root` before `restore` if you set one. New timer captures can change the
-latest snapshot, so **do not omit the digest**. Only the most recent successful deferral has a
-retention pointer; a later deferral can replace it. A skipped or failed login does not offer a
-new digest. Manual apply checks the chosen capture and current desktop again; a missing or corrupt
-capture is refused, not substituted. It can still activate an existing application. Stop typing
-and opening windows during apply. To switch back to exact automatic login, enable autostart again
-without `--defer-restore` and repeat your desired retention and interval settings.
+A newer periodic save does not replace this login choice. If `NDC restore` reports no verified
+deferred capture, **don't substitute a bare `niri-desktop-continuity restore --apply`**: it can
+select a different snapshot. See [which capture each command uses and how to inspect this login](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/usage.md#which-capture-will-restore-use).
 
 ## After a reboot: what happened
 
-When the run is over, it opens its result page in your browser with `xdg-open`: that is your sign
-that the run has ended. It says how many windows came back, lists every window that did not with the
-reason, and shows your saved desktop with each window marked `BACK`, `ALREADY OPEN` (a session that
-was open already), `APP ALREADY RUNNING` (not launched again; the app restores its own windows) or
-`NOT BACK`. A run that was refused or skipped, for example because the capture came from the niri
-that is running now, writes no page; the journal below says why. The image at the top of this
-README is such a page.
+After an ordinary exact `--apply`, restore writes a result page and asks `xdg-open` to display it.
+The page lists what came back, what was already running and what could not be reopened, with the
+reason for each miss. [See an example result page](https://raw.githubusercontent.com/tryingET/niri-desktop-continuity/main/docs/assets/reopen-result.png).
+A deferred login is not an apply; it produces no result page. A run skipped or refused before the
+reopen engine also has no page. Check the journal if an expected result is missing.
 
 For a manual restore where workspace placement is enough, `restore --apply --workspace-only`
 skips column order, sizes, stacking, floating placement, workspace renaming and final refocus. It
@@ -188,7 +154,7 @@ or for any run by its receipt digest:
 niri-desktop-continuity preview --kind receipts    # prints the path of the page
 ```
 
-The journal has the run in full:
+For an automatic or deferred login, read the service output from this boot:
 
 ```sh
 journalctl --user -b -u niri-desktop-continuity-restore
@@ -212,14 +178,14 @@ logs one line with the `fallback_reason` first. A digest you name never falls ba
 
 ```sh
 niri-desktop-continuity restore                    # dry run: the plan for the current desktop as JSON
-niri-desktop-continuity restore --apply            # reopen the latest capture now
+niri-desktop-continuity restore --apply            # apply the default selection; may use a display-valid fallback
 niri-desktop-continuity history --kind snapshots   # older captures, by digest
 niri-desktop-continuity restore <digest> --apply   # reopen an older one
 ```
 
 The dry run launches and moves nothing. Use `--apply` when windows are gone while you stay logged in,
-for example after closing them by mistake. Like the login run, it opens its result page when it is
-done. It skips every saved window of an application that already
+for example after closing them by mistake. By default it requests that the result page open when
+finished. It skips every saved window of an application that already
 has a window open, and every agent session already open with the same reopen command. A plain shell
 or command tab cannot be recognised as already open, so on a desktop where it still runs it opens a
 second time.
@@ -285,8 +251,9 @@ on record it; run `capture` to record it now.
 
 When it saves and reopens your desktop:
 
-- **It never closes a window, and never moves one that was open before the run.** Reopened columns
-  go after them. Input during the run can still misdirect a move, which is why you stay idle.
+- **It never closes windows.** Restore protects the windows it sees before a launch and places
+  restored columns after existing ones. This does not make concurrent use safe: a new same-app
+  window can be mistaken for a restored one, and input between focus and move can change the target.
 - **It launches each saved application instance at most once.** Only new windows with that
   application's app ID are adopted, never a window of another application.
 - **It does not replay an agent it cannot resume.** A recognised agent in a Ghostty tab, in a
@@ -340,8 +307,9 @@ do not publish captures or previews.
 `capture` reads the desktop from niri's IPC twice, to check that it held still, and reads the `/proc`
 entries of your own processes. It saves a content-addressed snapshot with a reopen recipe for every
 window. `restore --apply` takes a lock for the running niri instance and launches the saved
-applications through niri, one after another. It adopts their new windows, moves them to their saved
-workspaces and columns, and writes a receipt. The
+applications through niri, one group at a time. A Niri event can wake restore early, but only a
+fresh window list supplies candidates for placement. If the event stream fails, it polls instead;
+that does not relaunch the app. The receipt includes per-group timings (`group_timings_ms`). The
 [architecture](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/architecture.md)
 explains the modules, and
 [usage](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/usage.md) documents the
@@ -367,8 +335,9 @@ just ci            # check, build the wheel and sdist, then smoke-test the insta
 just screenshots   # re-render the README images from the fabricated demo desktop
 ```
 
-Tests never contact a real compositor. The README images are rendered from the fabricated desktop in
-`scripts/demo-desktop.py`, and `just check` rejects PNG metadata that could carry private text.
+Tests never contact a real compositor. The preview and result-page screenshots use the fabricated
+desktop in `scripts/demo-desktop.py`; the film poster uses illustrated scenes. `just check` rejects
+PNG metadata that could carry private text.
 Releases follow
 [docs/release.md](https://github.com/tryingET/niri-desktop-continuity/blob/main/docs/release.md);
 the preview's visual rules are in

@@ -1,10 +1,15 @@
 ---
-summary: "Release films, individual chapter clips and reproducible Director rendering instructions."
+summary: "Narrated Chromium film, silent Director tour, chapter clips and reproduction instructions."
 read_when:
   - "You make or update an announcement video for a release."
 ---
 
-# Announcement video
+# Announcement videos
+
+The narrated film, silent 0.4.0 tour and four chapter clips document shipped behavior. They were
+made **after** the `v0.4.0` tag: these are repository viewing links, not attachments to that release
+or files needed to install the CLI. For commands rather than films, see the
+[quick start](../../README.md#quick-start) or [capture selection guide](../usage.md#which-capture-will-restore-use).
 
 ## Which desktop comes back?
 

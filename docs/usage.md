@@ -20,7 +20,7 @@ changes or process-probe warnings; it does not establish that a focus switch cau
 This is bounded observation, not an atomic snapshot across processes. It never reads terminal
 contents or browser profiles, and never executes a discovered application binary. Session identity comes from Claude Code's per-PID
 registry, Pi's presence files, nodecode's shell records and Antigravity CLI's (`agy`) presence locks; a Claude transcript or `agy`'s summary database is read only for session titles, to
-match sessions to windows. Niri IPC is the only invoked runtime CLI.
+match sessions to windows. Capture invokes the Niri CLI for its compositor queries.
 
 `capture --include-titles` stores private window labels and session titles. Default labels
 identify applications and window IDs only, and reopen recipes carry no session title. Other
@@ -145,7 +145,7 @@ members, and (for stacking) the intended right neighbor. A stale target stops ar
 already-correct column index needs no move. The check and action are not atomic: stay idle.
 
 Niri launches nothing while the session is locked, so `--apply` refuses a locked session (logind
-`LockedHint`) before launching anything, and `--at-login` waits up to 10 minutes for the unlock. If the
+`LockedHint`) before launching anything, and `--apply --at-login` waits up to 10 minutes for unlock. If the
 lock state cannot be read, the session counts as unlocked.
 
 A run that reaches the reopen engine writes one receipt (`reopened`, `reopened-partially`,
@@ -157,17 +157,45 @@ not be written; the run's result and receipt are unchanged). It marks each saved
 session `BACK as window <id>`, `ALREADY OPEN` (its session's resume command was open),
 `APP ALREADY RUNNING` (the app had a window, so none of its saved windows was launched) or
 `NOT BACK (<reason>)` and lists the misses with a
-plain-language reason. As the run's last step, after the layout and focus are restored, it asks Niri
-to open the page with `xdg-open` (`report_open: requested`); `--no-open` skips that
+plain-language reason. By default, exact apply asks Niri to open the finished page with `xdg-open`
+(`report_open: requested`); `--no-open` or `--workspace-only` skips the opener
 (`report_open: skipped`), and a missing `xdg-open` or failed spawn becomes `report_open_error`
 without changing the run's result. `preview --kind receipts [digest]` writes that page again for a stored
 `--apply` receipt, by default the newest; a dry-run receipt is refused.
 Reopening is not recovered memory: applications restore their own content. **Stay idle** while it
 arranges columns; niri has no atomic focus-and-move.
 
+### Which capture will restore use?
+
+Preview first; none of the commands in this table opens a window. Add `--apply` to the **same
+command** only when you are ready to stop typing and opening windows.
+
+| Preview command | Source |
+|---|---|
+| `NDC restore` | The capture held by this login's successful deferred service invocation. Equivalent to `niri-desktop-continuity restore --from-login`. Never switches to a newer timer save. |
+| `niri-desktop-continuity restore` | The latest observation, with the display-valid fallback described below. Does not mean “the capture held at login.” |
+| `NDC restore DIGEST` or `niri-desktop-continuity restore DIGEST` | Exactly the snapshot whose digest you supply. No fallback. |
+
+For a non-default store, put `--state-root DIR` **before** `restore`. The shortcut checks both
+the completed systemd user-service invocation and the current boot/compositor identity. If it
+reports **No verified deferred capture for this login**, inspect the current boot:
+
+```sh
+journalctl --user -b -u niri-desktop-continuity-restore.service -o cat
+```
+
+A completed deferral prints `status: deferred`, `snapshot_digest`, `automatic_resume: false` and
+an empty `desktop_effects` list. No reopen receipt or report is expected. Only the most recent
+successful deferral has a retention pointer; a later one can replace it. To inspect that source
+manually, use `niri-desktop-continuity restore DIGEST` with the full digest from **that result**.
+If the latest invocation skipped or failed, do not borrow a digest from an older login. A partial
+apply is different: inspect its per-window results before deciding what to do, rather than retrying
+it automatically (ordinary shell or command tabs can be duplicated).
+
 ### Default restore snapshot selection
 
-Manual and login restore without a digest prefer a readiness-valid `latest-observed` snapshot. If
+`niri-desktop-continuity restore` without a digest or `--from-login`, and ordinary login selection,
+prefer a readiness-valid `latest-observed` snapshot. If
 that coherent observation has no usable output, no active workspace, or windows on unavailable
 workspaces, they select the preserved `last-display-valid` snapshot, checking its readiness again. A
 genuinely absent latest pointer also permits this fallback. The incoherent fallback requires
@@ -258,7 +286,10 @@ return bound. Exhaustion leaves the original error, not a new launch or permissi
 ### At login, autostart and what is never replayed
 
 `restore --at-login` first waits up to 60 s for Niri and does nothing when the saved identity
-matches the running compositor instance. `autostart --enable [--interval-minutes N]
+matches the running compositor instance. By default the login service applies the selected capture.
+Add `--defer-restore` at enable time to retain it without launching or moving windows. Repeat your
+chosen interval and retention settings when switching modes.
+`autostart --enable [--defer-restore] [--interval-minutes N]
 [--keep-days N]` writes three units: `niri-desktop-continuity-capture.service`, its
 `niri-desktop-continuity-capture.timer` (wanted by `timers.target`, started at once) and
 `niri-desktop-continuity-restore.service` (wanted by `graphical-session.target`, run at the next

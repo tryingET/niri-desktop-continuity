@@ -42,9 +42,9 @@ See the [coverage table](usage.md#conversationtool-coverage-and-evidence-limits)
   Titles match sessions to windows and are never stored.
 - `routes`: where an app is launched from: user `routes.json`, desktop entry (XDG search, Desktop
   Entry `Exec` quoting, field codes dropped) or the captured command line without URL operands.
-- `reopen`: the ordinary `restore` engine. Pure `plan` (slots, launch groups, routes, workspace
-  compaction, protected live windows) and the launch-once → adopt-own-new-windows → move → arrange
-  executor with one receipt per run. No window is ever closed or launched twice.
+- `reopen`, `reopen_collect`, `window_wake`, `reopen_layout`: plan ordinary restore, dispatch one
+  launch per runnable group, identify candidates by querying Niri, and place accepted windows.
+  Optional event hints reduce polling waits; they never prove ownership or trigger another launch.
 - `restore_selection`: default source selection with the display-unavailable fallback and the
   same-instance fallback for an explicitly `coherent: false` latest capture. Only this new family
   requires complete typed identities on both sources: nonblank, NUL-free boot/socket strings and
@@ -80,7 +80,7 @@ See the [coverage table](usage.md#conversationtool-coverage-and-evidence-limits)
 
 ## Ordinary restore (IS-2 small restorer)
 
-`restore` runs `reopen`: the 0.1.2 broad restorer with three defects fixed. Each saved app instance
+Both console commands use `reopen` for ordinary preview and apply. Each saved app instance
 (the windows of one process) is one group, launched once from its route; only new windows with the
 group's app ID are adopted, serially per group, until the saved count arrives, arrivals stop for 5 s
 or the timeout passes; there is no relaunch and no any-window fallback. Running apps are skipped.
@@ -103,9 +103,12 @@ same-instance guards. It retains one validated digest in the private `last-defer
 prints the digest only after the pointer write. This pointer protects against routine retention;
 it is never read as execution authority. There is no desktop observation for placement, spawn,
 layout operation, report or delayed resume. The later explicit digest invocation re-plans under
-the usual fences. A completed deferred login is not a successful reopen. Exact and workspace-only
-apply both remain hands-off operations: neither map-time focus nor ownership of a new same-app
-window can be established by observing its app ID.
+the usual fences. `login_source` lets the manual `NDC restore` shortcut resolve that digest only
+when the retained binding matches the current compositor identity (including boot) and a completed,
+successful invocation of the restore service. From there it uses ordinary explicit-digest selection;
+it does not consult `latest-observed` or schedule an apply. A completed deferral is not a reopen.
+Stay idle during both exact and workspace-only apply: observing an app ID establishes neither
+map-time focus nor ownership of a new same-app window.
 
 Effect admission uses `operation_lock(effectful=True)`; see
 [strict records](#strict-records).
