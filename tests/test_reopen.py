@@ -498,7 +498,8 @@ def test_claude_registry_and_title_scan(tmp_path, monkeypatch):
     project.mkdir(parents=True)
     (project / f"{sid}.jsonl").write_text(
         '{"type":"user","message":"x"}\n{"type":"ai-title","aiTitle":"First"}\nnot json\n'
-        '{"type":"ai-title","aiTitle":"Second"}\n'
+        '["ai-title"]\n"customTitle"\n'
+        '{"type":"ai-title","aiTitle":"Second"}\n{"customTitle":{"bad":"label"}}\n'
     )
     assert launch.claude_session(42) == {
         "kind": "claude",

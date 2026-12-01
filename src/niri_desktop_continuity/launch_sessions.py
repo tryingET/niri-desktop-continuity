@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from .launch_proc import TERMINAL_MARKERS, read_cmdline, read_cwd
+from .session_metadata import claude_ai_title, session_record
 
 # Coding agents, by process name. Rerunning an agent's command line would replay its opening
 # prompt, so an agent comes back only through a session it announced (`hook`) or a built-in
@@ -131,47 +132,8 @@ def declaration_root() -> Path:
     return Path(f"/run/user/{os.getuid()}") / "niri-desktop-continuity-declared"
 
 
-def _private_json(path: Path) -> dict | None:
-    try:
-        info = path.lstat()
-        if info.st_uid != os.getuid() or info.st_size > 1024 * 1024:
-            return None
-        value = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return None
-    return value if isinstance(value, dict) else None
-
-
-def claude_project_slug(cwd: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_]", "-", cwd)
-
-
-def claude_ai_title(session_id: str, cwd: str) -> str | None:
-    """Last AI-assigned title from the private transcript, scanned as lines, never loaded whole."""
-    if not re.fullmatch(r"[0-9a-f-]{36}", session_id):
-        return None
-    path = Path.home() / ".claude" / "projects" / claude_project_slug(cwd) / f"{session_id}.jsonl"
-    title = None
-    try:
-        with path.open("rb") as stream:
-            for line in stream:
-                if b'"ai-title"' not in line and b'"customTitle"' not in line:
-                    continue
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    continue
-                if record.get("type") == "ai-title" and record.get("aiTitle"):
-                    title = str(record["aiTitle"])
-                elif record.get("customTitle"):
-                    title = str(record["customTitle"])
-    except OSError:
-        return None
-    return title
-
-
 def claude_session(pid: int) -> dict | None:
-    value = _private_json(claude_registry_root() / f"{pid}.json")
+    value = session_record(claude_registry_root() / f"{pid}.json")
     if not value or value.get("pid") != pid:
         return None
     session_id, cwd = value.get("sessionId"), value.get("cwd")
@@ -186,7 +148,7 @@ def claude_session(pid: int) -> dict | None:
 
 
 def pi_session(pid: int) -> dict | None:
-    value = _private_json(pi_presence_root() / f"{pid}.json")
+    value = session_record(pi_presence_root() / f"{pid}.json")
     if not value or value.get("pid") != pid:
         return None
     argv, cwd = value.get("resumeArgv"), value.get("cwd")
@@ -213,7 +175,7 @@ def nodecode_session(pid: int, start_ticks: int | None) -> dict | None:
     root = nodecode_presence_root()
     if root is None or start_ticks is None:
         return None
-    value = _private_json(root / f"{pid}.json")
+    value = session_record(root / f"{pid}.json")
     # The shell's start time pins its record: a stale record under a reused pid never matches.
     if (
         not value
@@ -412,7 +374,7 @@ def declared_session(pid: int, start_ticks: int | None) -> dict | None:
     """An operator-declared launch for a process that cannot be resumed natively."""
     if start_ticks is None:
         return None
-    value = _private_json(declaration_root() / f"{pid}.json")
+    value = session_record(declaration_root() / f"{pid}.json")
     # The start time pins the declaration to one process: a reused pid never matches.
     if not value or value.get("pid") != pid or value.get("start_ticks") != start_ticks:
         return None
