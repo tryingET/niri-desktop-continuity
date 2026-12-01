@@ -394,6 +394,15 @@ def test_routes_file_must_be_private_and_well_formed(tmp_path):
     assert routes.user_routes(tmp_path / "absent.json") == {}
 
 
+def test_absent_tile_size_reopens_without_requesting_a_width(tmp_path):
+    slot = window(1, 1, 1, app="x", reopen=recipe("app", "x"))
+    slot["layout"]["tile_size"] = None  # valid in the snapshot schema
+    desktop = Desktop(opens={("x",): ["x"]})
+    result = run(tmp_path, [slot], desktop)
+    assert result["status"] == "reopened" and statuses(result) == [(1, "placed")]
+    assert not any(a[0] == "set-column-width" for a in desktop.actions)
+
+
 def test_saved_tile_width_is_requested_net_of_the_measured_border(tmp_path):
     # Niri's fixed column width is the window's; the saved width is the tile's (window + border).
     class Bordered(Desktop):
@@ -522,6 +531,42 @@ def test_workspace_only_never_arranges_renames_or_reclaims_focus(tmp_path):
     ]
     assert result["placement"] == "workspaces" and statuses(result) == [(1, "placed")]
     assert result["protected_window_ids"] == [7, 8]
+
+
+@pytest.mark.parametrize("fault", ["vanished", "wrong-workspace", "query-failed"])
+def test_workspace_only_observes_each_placement_without_retry(tmp_path, fault):
+    class Working(Desktop):
+        workspace_reads = 0
+
+        def workspaces(self):
+            self.workspace_reads += 1
+            if fault == "query-failed":
+                raise OSError("workspace list unavailable")
+            return super().workspaces()
+
+        def action(self, *args):
+            super().action(*args)
+            if args[:3] == ("move-window-to-workspace", "--window-id", "1002"):
+                if fault == "vanished":
+                    self.live.pop()
+                elif fault == "wrong-workspace":
+                    self.live[-1]["workspace_id"] = 3
+
+    desktop = Working(opens={("x",): ["x", "x"]})
+    slots = [window(i, 2, i, app="x", pid=50, reopen=recipe("app", "x")) for i in (1, 2)]
+    result = run(tmp_path, slots, desktop, workspace_only=True)
+    assert desktop.actions == [
+        ("spawn", ("x",)),
+        ("move-window-to-workspace", "--window-id", "1001", "--focus", "false", "1"),
+        ("move-window-to-workspace", "--window-id", "1002", "--focus", "false", "1"),
+    ]
+    assert desktop.workspace_reads == 1
+    if fault == "query-failed":
+        assert result["status"] == "interrupted"
+        assert statuses(result) == [(1, "placement-unconfirmed"), (2, "placement-unconfirmed")]
+    else:
+        assert result["status"] == "reopened-partially" and result["failures"] == 1
+        assert statuses(result) == [(1, "placed"), (2, "placement-unconfirmed")]
 
 
 def test_window_opened_by_user_between_observation_and_spawn_is_protected(tmp_path):

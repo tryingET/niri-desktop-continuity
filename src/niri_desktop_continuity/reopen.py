@@ -19,7 +19,7 @@ from . import probe, routes
 from .launch import refusal
 from .model import now, readiness, require_snapshot
 from .reopen_collect import collect
-from .reopen_layout import arrange_workspace, layout_of, rename_workspace
+from .reopen_layout import arrange_workspace, confirm_workspace_moves, layout_of, rename_workspace
 
 RESTORE_SCHEMA = "desktop-continuity.restore-receipt.v1"
 SPAWN_TIMEOUT = 25.0
@@ -93,7 +93,7 @@ def saved_slots(snapshot: dict) -> list[dict]:
             "saved_workspace_name": workspace.get("name"),
             "column": column,
             "tile": tile,
-            "width": (window.get("layout") or {}).get("tile_size", [None])[0],
+            "width": ((window.get("layout") or {}).get("tile_size") or [None])[0],
             "floating": bool(window.get("is_floating")),
             "floating_position": (window.get("layout") or {}).get("tile_pos_in_workspace_view"),
         }
@@ -367,7 +367,8 @@ def _run(
                         "index": target,
                     }
                 )
-                record["status"] = "placed"
+                if not workspace_only:
+                    record["status"] = "placed"
                 placed.setdefault(slot["target_workspace_idx"], []).append(record)
             if len(arrived) < len(group["slots"]):
                 # A delayed first launch must not fill a later launch of the same app.
@@ -377,6 +378,8 @@ def _run(
                 failures += 1
             timing["place_ms"] = round(1000 * (desktop.monotonic() - placing))
         arranging = desktop.monotonic()
+        if workspace_only and placed:
+            failures += confirm_workspace_moves(desktop, placed)
         for idx in sorted(placed) if not workspace_only else ():
             wid = arrange_workspace(desktop, idx, placed[idx], receipt["effects"])
             if name := the_plan["workspace_names"].get(idx):

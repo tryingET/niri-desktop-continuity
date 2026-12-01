@@ -129,7 +129,9 @@ and the session titles used for matching, are not stored unless `--include-title
    windows that were already open, with saved widths, stacked tiles and floating positions. Workspace
    names are restored, and focus returns to the window that had it. `--workspace-only` stops at the
    workspace move: no column arrangement, floating changes, names, final refocus or result-page
-   opener. It still writes the page. Apps can still take focus; this does not authorize concurrent use.
+   opener. It still writes the page. Before reporting a window as `placed`, this mode reads back
+   the window's workspace index. An absent window or a different index is `placement-unconfirmed`;
+   restore does not move it again. Apps can still take focus; this does not authorize concurrent use.
 
 An optional event subscription wakes the collector to query current windows sooner; the event itself
 never identifies a window for movement. If unavailable, restore continues polling. Applied receipts

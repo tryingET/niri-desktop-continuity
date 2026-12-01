@@ -28,6 +28,20 @@ def decoration(window):
     )
 
 
+def confirm_workspace_moves(desktop, placed):
+    """An acknowledged move can be a no-op. Observe all destinations without acting again."""
+    locations = {w["id"]: w.get("workspace_id") for w in desktop.windows()}
+    indices = {w["id"]: w["idx"] for w in desktop.workspaces()}
+    missed = 0
+    for idx, records in placed.items():
+        for record in records:
+            if indices.get(locations.get(record["restored_window_id"])) == idx:
+                record["status"] = "placed"
+            else:
+                missed += 1  # still placement-unconfirmed
+    return missed
+
+
 def arrange_workspace(desktop, idx, placed, effects):
     """No retry or repair if topology changes. Separate Niri requests are not atomic."""
     owned = {e["restored_window_id"] for e in placed}
