@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .model import digest, readiness, require_snapshot
-from .store import check_file
 
 DISPLAY_UNAVAILABLE = {
     "no-usable-output",
@@ -33,20 +32,6 @@ class Selection:
     def same_instance(self, identity):
         # A disabled display in this instance must not resurrect an older desktop.
         return self.snapshot["identity"] == identity or self.latest_identity == identity
-
-
-def _pointer(store, name):
-    path = store.root / f"{name}.json"
-    try:
-        path.lstat()
-    except FileNotFoundError:
-        return None  # Only genuine pointer absence permits fallback.
-    # Store.pointer uses exists(): explicitly reject even a dangling symlink here.
-    check_file(path)
-    key = store.pointer(name)
-    if key is None:
-        raise ValueError("restore pointer disappeared during selection")
-    return key
 
 
 def _snapshot(store, key):
@@ -86,7 +71,7 @@ def select_snapshot(store, explicit=None):
         # Explicit selection never consults pointers or acquires fallback semantics.
         return Selection(explicit, _snapshot(store, explicit), None)
 
-    latest = _pointer(store, "latest-observed")
+    latest = store.pointer("latest-observed")
     latest_identity = None
     reason = "latest-pointer-missing"
     if latest is not None:
@@ -111,7 +96,7 @@ def select_snapshot(store, explicit=None):
         latest_identity = value["identity"]
         reason = "latest-incoherent" if INCOHERENT in reasons else "latest-display-unavailable"
 
-    fallback = _pointer(store, "last-display-valid")
+    fallback = store.pointer("last-display-valid")
     if fallback is None:
         if latest is None:
             raise ValueError("no saved desktop to reopen")

@@ -207,6 +207,21 @@ def test_explicit_unavailable_never_falls_back(sandbox, login):
     assert contents(sandbox.store) == before
 
 
+@pytest.mark.parametrize("name", ["latest-observed", "last-display-valid"])
+@pytest.mark.parametrize("payload", ["duplicate", "[]", '{"snapshot_digest":42}'])
+def test_malformed_pointer_cannot_authorize_restore(sandbox, name, payload):
+    good = sandbox.store.save_snapshot(snapshot(1))
+    if name == "last-display-valid":
+        sandbox.store.save_snapshot(snapshot(2, unavailable=True))
+    # Last-key-wins JSON would select the valid snapshot and permit effects.
+    if payload == "duplicate":
+        payload = f'{{"snapshot_digest":null,"snapshot_digest":"{good}"}}'
+    (sandbox.store.root / f"{name}.json").write_text(payload)
+    with pytest.raises(ValueError):
+        invoke(sandbox, apply=True)
+    assert sandbox.calls == []
+
+
 def test_explicit_valid_ignores_corrupt_pointers(sandbox):
     explicit = sandbox.store.put("snapshots", snapshot(1))
     (sandbox.store.root / "latest-observed.json").write_text("{")

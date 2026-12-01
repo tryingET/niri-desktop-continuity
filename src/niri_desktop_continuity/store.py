@@ -288,12 +288,15 @@ class Store:
             raise ValueError("invalid state pointer")
         path = self.root / f"{name}.json"
         if key is None:
-            if not path.exists():
-                return None
-            check_file(path)
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-            with os.fdopen(fd) as stream:
-                value = json.load(stream)["snapshot_digest"]
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                return None  # Only initial absence permits a different source to be selected.
+            data, _ = raw(path)
+            record = strict_json(data)
+            value = record.get("snapshot_digest") if isinstance(record, dict) else None
+            if not isinstance(value, str) or not HEX.fullmatch(value):
+                raise ValueError("invalid snapshot digest in state pointer")
             self.get("snapshots", value)
             return value
         self.get("snapshots", key)
@@ -341,6 +344,8 @@ class Store:
             day = time.strftime("%Y-%m-%d", time.localtime(info.st_mtime))
             days.setdefault(day, []).append(path)
         kept_days = sorted(days)[-keep_days:]
+        if len(kept_days) == len(days):
+            return {"kept_days": kept_days, "deleted": 0, "protected": 0}
         referenced: set[str] = set()
         for base in (self.root, history):
             if not base.is_dir():
@@ -348,6 +353,8 @@ class Store:
             for path in base.rglob("*"):
                 if path.parent == snapshots or path.is_symlink() or not path.is_file():
                     continue
+                if path.parent == self.root / "previews" and path.suffix in {".html", ".svg"}:
+                    referenced.add(path.stem)  # write_preview names the source, not the rendering.
                 if path.stat().st_size <= 16 * 1024 * 1024:
                     referenced.update(re.findall(r"[0-9a-f]{64}", path.read_text(errors="ignore")))
         deleted = protected = 0
