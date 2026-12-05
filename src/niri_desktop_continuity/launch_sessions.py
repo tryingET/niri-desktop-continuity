@@ -161,13 +161,17 @@ def pi_session(pid: int) -> dict | None:
         for key in ("sessionIdentityToken", "sessionName", "sessionIdShort")
         if value.get(key)
     ]
-    return {
+    result = {
         "kind": "pi",
         "argv": list(argv),
         "cwd": cwd,
         "label": labels[0] if labels else None,
         "labels": labels,
     }
+    session_id = value.get("sessionId") or value.get("session_id")
+    if isinstance(session_id, str) and SESSION_ID.fullmatch(session_id):
+        result["session_id"] = session_id
+    return result
 
 
 def nodecode_session(pid: int, start_ticks: int | None) -> dict | None:

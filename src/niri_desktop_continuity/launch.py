@@ -311,13 +311,17 @@ def terminal_recipe(cmdline: list[str], session: dict | None) -> dict:
         argv.append(f"--working-directory={cwd}")
     if session and session.get("argv"):
         argv += ["-e", *session["argv"]]
-    return {
+    result = {
         "schema": RECIPE_SCHEMA,
         "kind": session["kind"] if session else "shell",
         "argv": argv,
         "cwd": cwd,
         "label": (session or {}).get("label"),
     }
+    session_id = (session or {}).get("session_id")
+    if isinstance(session_id, str) and session_id:
+        result["session_id"] = session_id
+    return result
 
 
 def app_recipe(cmdline: list[str], cwd: str | None) -> dict:

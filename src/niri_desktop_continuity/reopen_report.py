@@ -26,6 +26,13 @@ WHY = {
     "launch-outcome-unknown": "launch was attempted but its outcome is unknown; no retry",
     "placement-unconfirmed": "launch was dispatched, but placement was not confirmed",
     "not-attempted": "the run stopped before reaching it",
+    "sleeping": "session is intentionally asleep; not auto-relaunched",
+    "sleep-intent-ambiguous": "sleep intent is pending or unreadable; not relaunched automatically",
+    "wake-in-progress": "session wake is already in progress; not relaunched",
+    "wake-claim-busy": "another wake or restore holds the per-session wake claim",
+    "wake-claim-pending": "a recent wake launch is still pending visibility",
+    "wake-claim-corrupt": "per-session wake claim record is unreadable; not relaunched",
+    "wake-claim-error": "per-session wake claim could not be acquired; not relaunched",
 }
 CSS = """
 .tile.back{border-color:var(--colors-success);border-left:4px solid var(--colors-success)}
@@ -128,6 +135,13 @@ def missed_html(snapshot: dict, windows: dict, rows: list[dict]) -> str:
                 "not-reopened",
                 "skipped-after-ambiguity",
                 "skipped-after-shortfall",
+                "sleeping",
+                "sleep-intent-ambiguous",
+                "wake-in-progress",
+                "wake-claim-busy",
+                "wake-claim-pending",
+                "wake-claim-corrupt",
+                "wake-claim-error",
             }
             else '<td class="muted">nothing was launched</td>'
         )
