@@ -4,6 +4,40 @@ User-facing changes per release. Versions follow [semantic versioning](https://s
 before 1.0, a minor release may change CLI output or saved-state formats, and its entry says how.
 The release process is in [docs/release.md](docs/release.md).
 
+## [0.5.0] - 2026-12-05
+
+Adds the shared per-session sleep-intent and wake-claim continuity contract (first proof slice:
+`pi`) and hardens restore verification, metadata reads, and snapshot retention. Existing
+non-`pi` captures and enabled systemd units remain compatible; legacy `pi` recipes without a
+recorded `session_id` now fail closed as `session-key-unresolved` rather than launching without a
+wake claim.
+
+### Added
+
+- **Shared sleep-intent and wake-claim contract (`sleep_continuity`, `sleep_claims`):**
+  - First proof slice manages `pi` sessions by canonical `<adapter>:<session_id>` key, verifying
+    flushed owner-only JSONL checkpoints (header, complete stream, trailing newline, symlink-free
+    pinned directory traversal, and producer flush attestation) while excluding ordinary shells,
+    foreground commands, unverified/unknown descendants, and unsupported agents with explicit veto
+    reasons.
+  - Ordinary restore reads Studio's sleep journal read-only from
+    `$XDG_STATE_HOME/niri-navigator/sleep-journal.json` (`niri-studio-sleep-journal.v1`),
+    suppresses `sleeping` sessions without failure, and keeps `closing`, `waking`, corrupt journal,
+    and unresolved/conflicting identity states visible instead of replaying blindly.
+  - Managed launches serialize on per-session `flock` + pending-TTL wake claims under
+    `$XDG_STATE_HOME/niri-desktop-continuity/wake-claims`, reconcile live native session residency
+    under the lease before dispatch, verify arrived window identity before moving or clearing
+    pending, and retain pending claims on ambiguous or unconfirmed outcomes.
+- `pi_session` and `terminal_recipe` now preserve `session_id` from Pi presence records.
+- Result pages (`reopen_report`) explain sleep-suppressed, ambiguous-sleep, and wake-claim
+  statuses with `nothing was launched`.
+
+### Fixed
+
+- Confirmed workspace-only placement outcomes and tolerated absent tile sizes during restore.
+- Preserved preview sources during snapshot retention and rejected malformed restore pointers.
+- Read optional agent metadata in bounded records without following symlinks.
+
 ## [0.4.0] - 2026-11-25
 
 Exact restore remains the default. Existing captures and enabled units need no migration.
