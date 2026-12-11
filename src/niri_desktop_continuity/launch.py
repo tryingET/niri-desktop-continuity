@@ -215,21 +215,25 @@ def terminal_sessions(pid: int, inventory: list[dict]) -> list[dict]:
             )
             if found:
                 break
-        agent = next(
+        agent_match = next(
             (
-                AGENT_NAMES[name]
+                (p, AGENT_NAMES[name])
                 for p in tree
                 if (name := str(by_pid.get(p, {}).get("comm", "")).lower()) in AGENT_NAMES
             ),
             None,
         )
-        if found is None and agent is not None:
+        if found is None and agent_match is not None:
+            agent_pid, agent = agent_match
+            agent_cwd = read_cwd(agent_pid) or read_cwd(shell)
+            if not (isinstance(agent_cwd, str) and agent_cwd.startswith("/")):
+                agent_cwd = None
             # No announced session means nothing to resume. Its command line (often the opening
             # prompt) or a child's would start new work, so this surface is not reopened.
             found = {
                 "kind": "unknown",
                 "argv": [],
-                "cwd": None,
+                "cwd": agent_cwd,
                 "label": None,
                 "reason": "claude-session-unregistered"
                 if agent == "claude"
@@ -304,7 +308,11 @@ def matches_cwd_title(session: dict, title: str) -> bool:
 
 def terminal_recipe(cmdline: list[str], session: dict | None) -> dict:
     if session and session["kind"] == "unknown":
-        return unknown_recipe(session["reason"])
+        return unknown_recipe(
+            session["reason"],
+            agent=session.get("agent"),
+            cwd=session.get("cwd"),
+        )
     argv = terminal_base_argv(cmdline)
     cwd = session.get("cwd") if session else None
     if cwd:
@@ -334,15 +342,18 @@ def app_recipe(cmdline: list[str], cwd: str | None) -> dict:
     }
 
 
-def unknown_recipe(reason: str) -> dict:
-    return {
+def unknown_recipe(reason: str, *, agent: str | None = None, cwd: str | None = None) -> dict:
+    result = {
         "schema": RECIPE_SCHEMA,
         "kind": "unknown",
         "argv": [],
-        "cwd": None,
+        "cwd": cwd if isinstance(cwd, str) and cwd.startswith("/") else None,
         "label": None,
         "reason": reason,
     }
+    if isinstance(agent, str) and agent:
+        result["agent"] = agent
+    return result
 
 
 def appimage_launcher(executable: str, inventory: list[dict]) -> str | None:

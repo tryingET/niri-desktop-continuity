@@ -22,6 +22,17 @@ from .launch import refusal
 from .model import now, readiness, require_snapshot
 from .reopen_collect import collect
 from .reopen_layout import arrange_workspace, confirm_workspace_moves, layout_of, rename_workspace
+from .reopen_sessions import (
+    SESSION_CONFIRM_POLL_INTERVAL,
+    SESSION_KINDS,
+    confirm_session_identity,
+    declared_identity,
+    live_declared_identities,
+    live_session_identities,
+    live_session_keys,
+    observe_window_session_keys,
+    session_identity,
+)
 from .sleep_continuity import (
     DEFAULT_WAKE_PENDING_TTL_SEC,
     SUPPORTED_SLEEP_ADAPTERS,
@@ -33,8 +44,6 @@ from .sleep_continuity import (
 
 RESTORE_SCHEMA = "desktop-continuity.restore-receipt.v1"
 SPAWN_TIMEOUT = 25.0
-SESSION_CONFIRM_POLL_INTERVAL = 0.25
-SESSION_KINDS = {"claude", "pi", "nodecode", "agy", "declared"}
 TERMINAL_KINDS = {"shell", "command", *SESSION_KINDS}
 # Earlier controlled restores started Ghostty without the user's configuration; drop that.
 LOSSY_TERMINAL_FLAGS = {"--config-default-files=false"}
@@ -127,38 +136,10 @@ def live_session_argvs(current_windows: list[dict]) -> set[str]:
     return found
 
 
-def live_session_keys(current_windows: list[dict]) -> dict[str, set[int]]:
-    """Map canonical managed session keys currently observed live -> set of live window IDs."""
-    found: dict[str, set[int]] = {}
-    for window in current_windows:
-        recipe = window.get("reopen")
-        wid = window.get("id")
-        for item in [recipe, *((recipe or {}).get("extra") or [])] if recipe else []:
-            if isinstance(item, dict):
-                key, error = resolve_recipe_session_key(item)
-                if key is not None and error is None and isinstance(wid, int):
-                    found.setdefault(key, set()).add(wid)
-    return found
-
-
-def _confirm_session_identity(
-    desktop, observe, arrived: list[dict], session_key: str, deadline: float
-) -> bool:
-    """Wait within the launch budget for the arrived window's native session_key to appear."""
-    arrived_ids = {w["id"] for w in arrived}
-    while True:
-        post_live = observe()
-        live_windows = post_live["windows"]
-        matched_ids = live_session_keys(live_windows).get(session_key, set())
-        if arrived_ids <= matched_ids:
-            return True
-        live_ids = {w["id"] for w in live_windows}
-        if not (arrived_ids <= live_ids):
-            return False
-        remaining = deadline - desktop.monotonic()
-        if remaining <= 0:
-            return False
-        desktop.sleep(min(SESSION_CONFIRM_POLL_INTERVAL, remaining))
+def _observe_keys_from_full(observe) -> tuple[set[int], dict[str, set[int]]]:
+    live_windows = observe()["windows"]
+    live_ids = {w["id"] for w in live_windows if isinstance(w.get("id"), int)}
+    return live_ids, live_session_keys(live_windows)
 
 
 def _sleep_suppression(
@@ -224,6 +205,8 @@ def plan(
     )
     open_sessions = live_session_argvs(current_windows)
     open_keys = live_session_keys(current_windows)
+    open_identities = live_session_identities(current_windows)
+    open_declared = live_declared_identities(current_windows)
     seen_session_keys: set[str] = set()
     running = {w.get("app_id") for w in current_windows if w.get("app_id")}
     instances = Counter(
@@ -238,9 +221,18 @@ def plan(
         session_key, sleep_status, sleep_reason = _sleep_suppression(kind, recipe, sleep_journal)
         if session_key is not None:
             slot["session_key"] = session_key
-        is_open = (session_key is not None and session_key in open_keys) or (
-            kind in SESSION_KINDS
-            and json.dumps(recipe.get("argv"), sort_keys=True) in open_sessions
+        slot_identity = session_identity(recipe)
+        slot_declared = declared_identity(recipe)
+        is_open = (
+            (session_key is not None and session_key in open_keys)
+            or (slot_identity is not None and slot_identity in open_identities)
+            or (slot_declared is not None and slot_declared in open_declared)
+            or (
+                kind in SESSION_KINDS
+                and slot_identity is None
+                and slot_declared is None
+                and json.dumps(recipe.get("argv"), sort_keys=True) in open_sessions
+            )
         )
         if (reason := refusal(recipe)) is not None:
             slot["status"] = "not-reopened"
@@ -315,8 +307,14 @@ def plan(
 
 def row(slot: dict, group: dict | None) -> dict:
     record = {k: v for k, v in slot.items() if k not in {"recipe", "pid"}}
-    record["kind"] = slot["recipe"].get("kind")
-    record["argv"] = group["argv"] if group and group.get("argv") else slot["recipe"].get("argv")
+    recipe = slot["recipe"]
+    record["kind"] = recipe.get("kind")
+    record["argv"] = group["argv"] if group and group.get("argv") else recipe.get("argv")
+    if recipe.get("kind") == "unknown":
+        if isinstance(recipe.get("agent"), str) and recipe["agent"]:
+            record["agent"] = recipe["agent"]
+        if isinstance(recipe.get("cwd"), str) and recipe["cwd"]:
+            record["cwd"] = recipe["cwd"]
     if group:
         record["route"] = group.get("route")
     return record
@@ -341,7 +339,13 @@ def reopen(
     snapshot = store.get("snapshots", snapshot_key)
     if not readiness(snapshot)["ready"]:
         raise ValueError("saved snapshot is not display-valid; refusing to reopen from it")
-    observe = observe or probe.capture
+    custom_observe = observe is not None
+    full_observe = observe or probe.capture
+    confirm_observe = (
+        (lambda _wids: _observe_keys_from_full(full_observe))
+        if custom_observe
+        else (lambda wids: observe_window_session_keys(desktop, wids))
+    )
     journal_path = sleep_journal_path or sleep_claims.default_sleep_journal_path()
     wake_dir = claims_dir or sleep_claims.wake_claims_dir()
     now_epoch = wake_now or (lambda: int(time.time()))
@@ -356,7 +360,7 @@ def reopen(
     identity = probe.compositor_identity()
     # A record of the retired strict engine blocks --apply; a dry run only serializes.
     with locks.operation_lock(identity, effectful=apply):
-        current = observe()
+        current = full_observe()
         sleep_journal = load_sleep_journal(journal_path)
         the_plan = plan(
             snapshot,
@@ -378,7 +382,8 @@ def reopen(
                 spawn_timeout,
                 workspace_only,
                 wake,
-                observe=observe,
+                observe=full_observe,
+                confirm_observe=confirm_observe,
                 journal_path=journal_path,
                 claims_dir=wake_dir,
                 wake_now=now_epoch,
@@ -397,6 +402,7 @@ def _run(
     wake,
     *,
     observe,
+    confirm_observe,
     journal_path: Path,
     claims_dir: Path,
     wake_now,
@@ -522,8 +528,8 @@ def _run(
                     wake,
                     timing,
                 )
-                placing = desktop.monotonic()
-                timing["collect_ms"] = round(1000 * (placing - launched))
+                collected = desktop.monotonic()
+                timing["collect_ms"] = round(1000 * (collected - launched))
                 known.update(w["id"] for w in arrived)
                 if excess:
                     for slot in group["slots"]:
@@ -537,8 +543,13 @@ def _run(
                     # or clearing the pending wake claim. Wait within the launch budget for the
                     # hosted session to publish presence; a miss isolates to this slot only.
                     confirm_start = desktop.monotonic()
-                    confirmed = _confirm_session_identity(
-                        desktop, observe, arrived, session_key, launched + spawn_timeout
+                    confirmed = confirm_session_identity(
+                        desktop,
+                        confirm_observe,
+                        arrived,
+                        session_key,
+                        launched + spawn_timeout,
+                        poll_interval=SESSION_CONFIRM_POLL_INTERVAL,
                     )
                     timing["confirm_ms"] = round(1000 * (desktop.monotonic() - confirm_start))
                     if not confirmed:
@@ -550,6 +561,7 @@ def _run(
                         continue
                 if len(arrived) == len(group["slots"]):
                     clear_lease_on_exit = True
+                placing = desktop.monotonic()
                 for slot, window in zip(group["slots"], arrived):
                     record = records[id(slot)]
                     record["restored_window_id"] = window["id"]

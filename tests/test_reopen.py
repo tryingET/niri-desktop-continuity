@@ -212,14 +212,7 @@ def test_unregistered_claude_session_is_never_replayed_from_its_prompt(monkeypat
     ]
     processes = [{"pid": 10, "comm": "ghostty"}, {"pid": 20, "comm": "ghostty"}]
     recipes = launch.window_recipes(windows, processes, inventory, {})
-    unresumable = {
-        "schema": launch.RECIPE_SCHEMA,
-        "kind": "unknown",
-        "argv": [],
-        "cwd": None,
-        "label": None,
-        "reason": "claude-session-unregistered",
-    }
+    unresumable = launch.unknown_recipe("claude-session-unregistered", cwd="/w")
     # Directly under the terminal, and under a shell with a child of its own (whose command
     # line is not the session either).
     assert recipes == {1: unresumable, 2: unresumable}
@@ -241,7 +234,7 @@ def test_unregistered_claude_tab_is_an_unknown_extra(monkeypatch):
     recipes = launch.window_recipes(windows, [{"pid": 10, "comm": "ghostty"}], inventory, {})
     assert recipes[1]["kind"] == "command"
     assert recipes[1]["argv"] == ["ghostty", "--working-directory=/w", "-e", "btop"]
-    assert recipes[1]["extra"] == [launch.unknown_recipe("claude-session-unregistered")]
+    assert recipes[1]["extra"] == [launch.unknown_recipe("claude-session-unregistered", cwd="/w")]
 
 
 def unresumable_claude_tree(monkeypatch):
@@ -312,7 +305,7 @@ def test_declaration_for_a_reused_pid_is_ignored(monkeypatch):
     launch.declare(11, ["claude", "Resume task 7."], cwd="/w")
     inventory[1]["start_ticks"] = 501  # same pid, another process
     recipes = launch.window_recipes(windows, processes, inventory, {})
-    assert recipes[1] == launch.unknown_recipe("claude-session-unregistered")
+    assert recipes[1] == launch.unknown_recipe("claude-session-unregistered", cwd="/w")
 
 
 def test_declare_refuses_what_it_could_not_reopen(monkeypatch):
@@ -506,6 +499,7 @@ def test_claude_registry_and_title_scan(tmp_path, monkeypatch):
         "argv": ["claude", "--resume", sid],
         "cwd": "/w/a.b",
         "label": "Second",
+        "session_id": sid,
     }
     assert launch.claude_session(43) is None
     (sessions / "44.json").write_text('{"pid": 45, "sessionId": "x", "cwd": "/"}')

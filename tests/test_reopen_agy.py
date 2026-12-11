@@ -151,6 +151,7 @@ def test_agy_tab_resumes_by_conversation_id_and_never_replays_prompt(
         "cwd": "/fabricated/proj",
         "label": None,
         "labels": [SESSION_ID, SESSION_ID[:8]],
+        "session_id": SESSION_ID,
     }
     assert sessions == [expected_session]
     reopen_recipe = launch.terminal_recipe(cmdline, sessions[0])
@@ -167,6 +168,7 @@ def test_agy_tab_resumes_by_conversation_id_and_never_replays_prompt(
         ],
         "cwd": "/fabricated/proj",
         "label": None,
+        "session_id": SESSION_ID,
     }
     assert "-i" not in reopen_recipe["argv"]
     assert "--prompt-interactive" not in reopen_recipe["argv"]
@@ -204,7 +206,7 @@ def test_unverified_agy_fails_closed_and_never_replays_prompt(tmp_path, monkeypa
         {
             "kind": "unknown",
             "argv": [],
-            "cwd": None,
+            "cwd": "/fabricated/proj",
             "label": None,
             "reason": "agent-session-unannounced",
             "agent": "agy",
@@ -214,9 +216,10 @@ def test_unverified_agy_fails_closed_and_never_replays_prompt(tmp_path, monkeypa
         "schema": launch.RECIPE_SCHEMA,
         "kind": "unknown",
         "argv": [],
-        "cwd": None,
+        "cwd": "/fabricated/proj",
         "label": None,
         "reason": "agent-session-unannounced",
+        "agent": "agy",
     }
 
 

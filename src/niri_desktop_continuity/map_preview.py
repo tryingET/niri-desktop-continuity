@@ -121,6 +121,21 @@ def recipe_of(window) -> dict:
     return recipe if isinstance(recipe, dict) else {"kind": "unknown", "reason": "no-recipe"}
 
 
+def unannounced_context(item: dict) -> str:
+    """Safe diagnostic context (agent name and working directory) for an unannounced surface."""
+    if not isinstance(item, dict):
+        return ""
+    agent = item.get("agent") if isinstance(item.get("agent"), str) and item.get("agent") else None
+    cwd = item.get("cwd") if isinstance(item.get("cwd"), str) and item.get("cwd") else None
+    if agent and cwd:
+        return f"unannounced {agent} in {cwd}"
+    if agent:
+        return f"unannounced {agent}"
+    if cwd:
+        return f"in {cwd}"
+    return ""
+
+
 def reopen_badge(recipe) -> str:
     if refusal(recipe) is None:
         return f'<small class="reopen">reopens as {escape(recipe.get("kind"))}</small>'
@@ -213,7 +228,9 @@ def reopen_html(snapshot):
                             f"{escape(NOT_REOPENED.get(reason, 'no launch command recorded'))}"
                             f"</small> <code>{escape(reason)}</code></td>"
                         )
-                        command = '<td class="muted">nothing is launched</td>'
+                        detail = unannounced_context(item)
+                        detail_html = f"<br><small>{escape(detail)}</small>" if detail else ""
+                        command = f'<td class="muted">nothing is launched{detail_html}</td>'
                     rows.append(f"<tr>{where}<td>{who_cell}</td>{status}{command}</tr>")
     total = len(rows)
     by_kind = " · ".join(f"{kind} {kinds[kind]}" for kind in REOPENS_AS if kinds[kind])

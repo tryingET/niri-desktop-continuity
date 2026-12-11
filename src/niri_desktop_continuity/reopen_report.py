@@ -11,7 +11,14 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from .map_preview import NOT_REOPENED, escape, groups, label, page_css
+from .map_preview import (
+    NOT_REOPENED,
+    escape,
+    groups,
+    label,
+    page_css,
+    unannounced_context,
+)
 from .reopen import RESTORE_SCHEMA
 from .store import HEX
 
@@ -131,26 +138,28 @@ def missed_html(snapshot: dict, windows: dict, rows: list[dict]) -> str:
     body = []
     for row in missed:
         argv = row.get("argv")
-        command = (
-            f"<td><code>{escape(shlex.join(map(str, argv)))}</code></td>"
-            if argv
-            and row.get("status")
-            not in {
-                "not-attempted",
-                "no-route",
-                "not-reopened",
-                "skipped-after-ambiguity",
-                "skipped-after-shortfall",
-                "sleeping",
-                "sleep-intent-ambiguous",
-                "wake-in-progress",
-                "wake-claim-busy",
-                "wake-claim-pending",
-                "wake-claim-corrupt",
-                "wake-claim-error",
-            }
-            else '<td class="muted">nothing was launched</td>'
-        )
+        if argv and row.get("status") not in {
+            "not-attempted",
+            "no-route",
+            "not-reopened",
+            "skipped-after-ambiguity",
+            "skipped-after-shortfall",
+            "sleeping",
+            "sleep-intent-ambiguous",
+            "wake-in-progress",
+            "wake-claim-busy",
+            "wake-claim-pending",
+            "wake-claim-corrupt",
+            "wake-claim-error",
+        }:
+            command = f"<td><code>{escape(shlex.join(map(str, argv)))}</code></td>"
+        else:
+            detail = unannounced_context(row)
+            if not detail and row.get("status") == "not-reopened" and row.get("extra_of") is None:
+                snap_win = windows.get(row.get("window_id")) or {}
+                detail = unannounced_context(snap_win.get("reopen") or {})
+            detail_html = f"<br><small>{escape(detail)}</small>" if detail else ""
+            command = f'<td class="muted">nothing was launched{detail_html}</td>'
         body.append(
             f"<tr>{place_cell(row)}<td>{window_cell(snapshot, windows, row)}</td>"
             f'<td class="why">Not back<br><small>{escape(why(row))}</small> '

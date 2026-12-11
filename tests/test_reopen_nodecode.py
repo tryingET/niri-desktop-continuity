@@ -28,6 +28,7 @@ RESUMED = {
     "argv": ["nodecode", "-p", "test", "resume", "s-9OY5QAJT"],
     "cwd": "/fabricated/proj",
     "label": None,
+    "session_id": "s-9OY5QAJT",
 }
 # Without a usable record the tab keeps today's recipe: its shell, in its profile.
 FOREGROUND = {
@@ -94,6 +95,7 @@ def test_tab_resumes_the_session_its_shell_recorded(shells, monkeypatch):
         ],
         "cwd": "/fabricated/proj",
         "label": None,
+        "session_id": "s-9OY5QAJT",
     }
 
 

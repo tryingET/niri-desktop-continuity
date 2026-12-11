@@ -144,6 +144,7 @@ def claude_session(pid: int) -> dict | None:
         "argv": ["claude", "--resume", session_id],
         "cwd": cwd,
         "label": claude_ai_title(session_id, cwd),
+        **({"session_id": session_id} if session_id else {}),
     }
 
 
@@ -196,7 +197,13 @@ def nodecode_session(pid: int, start_ticks: int | None) -> dict | None:
         return None
     if session_id not in argv or not (isinstance(cwd, str) and cwd.startswith("/")):
         return None
-    return {"kind": "nodecode", "argv": list(argv), "cwd": cwd, "label": None}
+    return {
+        "kind": "nodecode",
+        "argv": list(argv),
+        "cwd": cwd,
+        "label": None,
+        "session_id": session_id,
+    }
 
 
 def _read_link(path: Path) -> str | None:
@@ -371,6 +378,7 @@ def agy_session(pid: int, start_ticks: int | None, *, proc_root: Path | None = N
         "cwd": cwd,
         "label": title,
         "labels": labels,
+        "session_id": session_id,
     }
 
 

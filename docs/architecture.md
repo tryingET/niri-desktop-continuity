@@ -42,9 +42,11 @@ See the [coverage table](usage.md#conversationtool-coverage-and-evidence-limits)
   Titles match sessions to windows and are never stored.
 - `routes`: where an app is launched from: user `routes.json`, desktop entry (XDG search, Desktop
   Entry `Exec` quoting, field codes dropped) or the captured command line without URL operands.
-- `reopen`, `reopen_collect`, `window_wake`, `reopen_layout`: plan ordinary restore, dispatch one
-  launch per runnable group, identify candidates by querying Niri, and place accepted windows.
-  Optional event hints reduce polling waits; they never prove ownership or trigger another launch.
+- `reopen`, `reopen_collect`, `reopen_sessions`, `window_wake`, `reopen_layout`: plan ordinary
+  restore, deduplicate live sessions by canonical identity, dispatch one launch per runnable group,
+  identify candidates by querying Niri, confirm managed session presence against the arrived
+  window's process tree, and place accepted windows. Optional event hints reduce polling waits;
+  they never prove ownership or trigger another launch.
 - `sleep_continuity`, `sleep_claims`: first-slice (`pi`) durable resumable checkpoint verification,
   read-only Studio sleep-journal loading, and shared per-session `flock` + pending-TTL wake claims
   under `$XDG_STATE_HOME/niri-desktop-continuity/wake-claims`. Ordinary restore suppresses
