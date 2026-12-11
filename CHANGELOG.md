@@ -4,6 +4,29 @@ User-facing changes per release. Versions follow [semantic versioning](https://s
 before 1.0, a minor release may change CLI output or saved-state formats, and its entry says how.
 The release process is in [docs/release.md](docs/release.md).
 
+## [0.5.1] - 2026-12-11
+
+Fixes managed-session (`pi`) confirmation during ordinary restore so slow-starting sessions
+confirm cleanly within the launch budget and an unconfirmed session never blocks subsequent
+windows of the same terminal host. Existing captures, recipes, and enabled systemd units remain
+compatible; no migration is needed.
+
+### Fixed
+
+- **Managed-session presence confirmation (`reopen`):**
+  - After a newly spawned terminal window maps, restore now polls within the remaining
+    `spawn_timeout` budget for the hosted session (`pi`) to publish its native presence instead of
+    checking only once immediately after window arrival, and fails fast if the arrived window
+    closes before announcing presence.
+  - Unconfirmed session identity now records `session-identity-unconfirmed` on that slot only
+    (leaving the arrived window `protected` and its wake claim `pending` until TTL) instead of
+    setting `ambiguous-windows` and blocking all subsequent windows of `com.mitchellh.ghostty`
+    with `skipped-after-ambiguity`.
+- **Result page wording (`reopen_report`):**
+  - `session-identity-unconfirmed` (including in legacy receipts recorded under
+    `ambiguous-windows`) now explains that the window opened but the expected session did not
+    announce itself in time, rather than reporting excess matching windows.
+
 ## [0.5.0] - 2026-12-05
 
 Adds the shared per-session sleep-intent and wake-claim continuity contract (first proof slice:
