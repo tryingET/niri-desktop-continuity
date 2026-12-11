@@ -4,6 +4,34 @@ User-facing changes per release. Versions follow [semantic versioning](https://s
 before 1.0, a minor release may change CLI output or saved-state formats, and its entry says how.
 The release process is in [docs/release.md](docs/release.md).
 
+## [0.5.2] - 2026-12-11
+
+Makes ordinary restore idempotent across terminal wrapper drift, cuts post-launch confirmation
+overhead on large desktops, and surfaces safe diagnostic context on unannounced coding agents.
+Existing captures, recipes, and enabled systemd units remain compatible; no migration is needed.
+
+### Fixed
+
+- **Wrapper-independent `already-open` deduplication (`reopen_sessions`, `launch_sessions`):**
+  - `claude_session`, `nodecode_session`, and `agy_session` now record `session_id` alongside `pi`.
+  - Ordinary restore deduplicates live `claude`, `pi`, `nodecode`, and `agy` sessions by canonical
+    `(kind, session_id)` rather than comparing the full terminal wrapper `argv`, with a
+    backward-compatible fallback parsing the inner command after `-e` for older captures (and
+    `(cwd, inner_command)` matching for `declared` recipes). Changing Ghostty binary paths,
+    flags, working directories, or `agy --model` flags no longer causes duplicate sessions on
+    re-restore.
+- **Targeted single-window presence polling and truthful `place_ms` (`reopen_sessions`, `reopen`):**
+  - Post-launch managed-session confirmation now inspects only the arrived window's process tree
+    (via `/proc/<pid>/task/*/children`, with a same-user `/proc` stat-scan fallback) instead of
+    running a full desktop `probe.capture()` on every poll interval.
+  - `place_ms` in restore receipts now measures actual Niri placement time after confirmation
+    instead of including `confirm_ms`.
+- **Unannounced-agent diagnostics (`launch`, `map_preview`, `reopen_report`):**
+  - Unannounced and unregistered agent recipes (`agent-session-unannounced`,
+    `claude-session-unregistered`) now retain the detected `agent` name and working directory
+    (`cwd`) — still with empty `argv` and no prompts — and display that context in offline preview
+    and restore result pages.
+
 ## [0.5.1] - 2026-12-11
 
 Fixes managed-session (`pi`) confirmation during ordinary restore so slow-starting sessions
