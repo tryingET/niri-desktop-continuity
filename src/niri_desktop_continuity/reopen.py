@@ -33,6 +33,7 @@ from .sleep_continuity import (
 
 RESTORE_SCHEMA = "desktop-continuity.restore-receipt.v1"
 SPAWN_TIMEOUT = 25.0
+SESSION_CONFIRM_POLL_INTERVAL = 0.25
 SESSION_KINDS = {"claude", "pi", "nodecode", "agy", "declared"}
 TERMINAL_KINDS = {"shell", "command", *SESSION_KINDS}
 # Earlier controlled restores started Ghostty without the user's configuration; drop that.
@@ -138,6 +139,26 @@ def live_session_keys(current_windows: list[dict]) -> dict[str, set[int]]:
                 if key is not None and error is None and isinstance(wid, int):
                     found.setdefault(key, set()).add(wid)
     return found
+
+
+def _confirm_session_identity(
+    desktop, observe, arrived: list[dict], session_key: str, deadline: float
+) -> bool:
+    """Wait within the launch budget for the arrived window's native session_key to appear."""
+    arrived_ids = {w["id"] for w in arrived}
+    while True:
+        post_live = observe()
+        live_windows = post_live["windows"]
+        matched_ids = live_session_keys(live_windows).get(session_key, set())
+        if arrived_ids <= matched_ids:
+            return True
+        live_ids = {w["id"] for w in live_windows}
+        if not (arrived_ids <= live_ids):
+            return False
+        remaining = deadline - desktop.monotonic()
+        if remaining <= 0:
+            return False
+        desktop.sleep(min(SESSION_CONFIRM_POLL_INTERVAL, remaining))
 
 
 def _sleep_suppression(
@@ -513,14 +534,17 @@ def _run(
                     continue
                 if lease is not None and arrived:
                     # Confirm arrived window carries the exact native session_key before moving
-                    # or clearing the pending wake claim.
-                    post_live = observe()
-                    matched_ids = live_session_keys(post_live["windows"]).get(session_key, set())
-                    if not all(w["id"] in matched_ids for w in arrived):
+                    # or clearing the pending wake claim. Wait within the launch budget for the
+                    # hosted session to publish presence; a miss isolates to this slot only.
+                    confirm_start = desktop.monotonic()
+                    confirmed = _confirm_session_identity(
+                        desktop, observe, arrived, session_key, launched + spawn_timeout
+                    )
+                    timing["confirm_ms"] = round(1000 * (desktop.monotonic() - confirm_start))
+                    if not confirmed:
                         for slot in group["slots"]:
-                            records[id(slot)]["status"] = "ambiguous-windows"
+                            records[id(slot)]["status"] = "session-identity-unconfirmed"
                             records[id(slot)]["reason"] = "session-identity-unconfirmed"
-                        blocked_apps[group["app_id"]] = "skipped-after-ambiguity"
                         protected.update(w["id"] for w in arrived)
                         failures += len(group["slots"])
                         continue

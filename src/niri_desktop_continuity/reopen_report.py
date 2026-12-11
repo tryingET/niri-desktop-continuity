@@ -22,6 +22,9 @@ WHY = {
     "skipped-after-shortfall": "not launched: a previous launch of this app might still open windows",
     "skipped-after-ambiguity": "not launched: an earlier launch of this app produced ambiguous windows",
     "ambiguous-windows": "more matching windows appeared than expected; none was moved",
+    "session-identity-unconfirmed": (
+        "window opened, but the expected session did not announce itself in time; left unmoved"
+    ),
     "no-route": "no way to launch it was found",
     "launch-outcome-unknown": "launch was attempted but its outcome is unknown; no retry",
     "placement-unconfirmed": "launch was dispatched, but placement was not confirmed",
@@ -88,6 +91,9 @@ def badge(row: dict) -> str:
 
 def why(row: dict) -> str:
     if row.get("status") != "not-reopened":
+        reason = str(row.get("reason") or "")
+        if reason in WHY:
+            return WHY[reason]
         return WHY.get(str(row.get("status")), "it did not come back")
     reason = str(row.get("reason") or "")
     if reason.startswith("unsupported-kind:"):

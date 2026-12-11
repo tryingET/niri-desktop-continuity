@@ -565,7 +565,7 @@ def test_unrelated_ghostty_arrival_does_not_confirm_session_or_clear_pending_cla
         wake_now=lambda: 7000,
     )
     assert len(desktop.spawns()) == 1
-    assert statuses(result) == [(1, "ambiguous-windows")]
+    assert statuses(result) == [(1, "session-identity-unconfirmed")]
     assert result["windows"][0]["reason"] == "session-identity-unconfirmed"
     # Unrelated window must NOT have been moved.
     assert not any(a[0] == "move-window-to-workspace" for a in desktop.actions)
@@ -647,3 +647,166 @@ def test_pi_session_and_terminal_recipe_preserve_session_id(tmp_path, monkeypatc
     rec = launch.terminal_recipe(["ghostty"], sess)
     assert rec["session_id"] == "pi-uuid-123"
     assert hmac.compare_digest(sc.recipe_session_key(rec) or "", "pi:pi-uuid-123")
+
+
+def test_delayed_pi_presence_confirms_within_spawn_timeout_and_clears_claim(tmp_path):
+    rec = _pi_recipe("sess-delayed", "/f/delayed.jsonl")
+    spawn_cmd = (
+        "ghostty",
+        "--gtk-single-instance=false",
+        "--working-directory=/fabricated/repo",
+        "-e",
+        "pi",
+        "--session",
+        "/f/delayed.jsonl",
+    )
+    # Ghostty maps immediately before pi boots and writes its presence file.
+    shell_boot = recipe("shell", "ghostty", "--working-directory=/fabricated/repo")
+    desktop = SessionDesktop(opens={spawn_cmd: [GHOSTTY]}, spawned_recipes={spawn_cmd: shell_boot})
+    claims_dir = tmp_path / "wake-claims"
+    store = Store(tmp_path / "state")
+    key = store.put("snapshots", saved([window(1, 1, 1, app=GHOSTTY, pid=10, reopen=rec)]))
+
+    post_polls = 0
+
+    def observe():
+        nonlocal post_polls
+        wins = desktop.windows()
+        if desktop.spawns():
+            post_polls += 1
+            # Pi finishes booting and writes presence on the 3rd post-launch poll.
+            if post_polls >= 3:
+                for w in wins:
+                    if w["id"] == desktop.next_id:
+                        w["reopen"] = rec
+        return {"windows": wins}
+
+    result = reopen.reopen(
+        store,
+        key,
+        desktop,
+        apply=True,
+        observe=observe,
+        spawn_timeout=10,
+        entries=[],
+        users={},
+        claims_dir=claims_dir,
+        wake_now=lambda: 8000,
+    )
+    assert post_polls == 3
+    assert statuses(result) == [(1, "placed")]
+    assert result["failures"] == 0
+    assert result["status"] == "reopened"
+    claim_data = json.loads(
+        (claims_dir / sc.wake_claim_filename("pi:sess-delayed")).read_text("utf-8")
+    )
+    assert claim_data["state"] == "idle"
+
+
+def test_unconfirmed_pi_session_does_not_block_subsequent_ghostty_windows(tmp_path):
+    bad_rec = _pi_recipe("sess-bad", "/f/bad.jsonl")
+    good_rec = _pi_recipe("sess-good", "/f/good.jsonl")
+    shell_rec = recipe("shell", "ghostty", "--working-directory=/fabricated/other")
+    bad_cmd = (
+        "ghostty",
+        "--gtk-single-instance=false",
+        "--working-directory=/fabricated/repo",
+        "-e",
+        "pi",
+        "--session",
+        "/f/bad.jsonl",
+    )
+    good_cmd = (
+        "ghostty",
+        "--gtk-single-instance=false",
+        "--working-directory=/fabricated/repo",
+        "-e",
+        "pi",
+        "--session",
+        "/f/good.jsonl",
+    )
+    shell_cmd = (
+        "ghostty",
+        "--gtk-single-instance=false",
+        "--working-directory=/fabricated/other",
+    )
+    desktop = SessionDesktop(
+        opens={bad_cmd: [GHOSTTY], good_cmd: [GHOSTTY], shell_cmd: [GHOSTTY]},
+        spawned_recipes={bad_cmd: shell_rec, good_cmd: good_rec, shell_cmd: shell_rec},
+    )
+    result = _run_reopen(
+        tmp_path,
+        [
+            window(1, 1, 1, app=GHOSTTY, pid=10, reopen=bad_rec),
+            window(2, 1, 2, app=GHOSTTY, pid=11, reopen=good_rec),
+            window(3, 1, 3, app=GHOSTTY, pid=12, reopen=shell_rec),
+        ],
+        desktop,
+        apply=True,
+        claims_dir=tmp_path / "wake-claims",
+        wake_now=lambda: 9000,
+    )
+    assert desktop.spawns() == [bad_cmd, good_cmd, shell_cmd]
+    assert statuses(result) == [
+        (1, "session-identity-unconfirmed"),
+        (2, "placed"),
+        (3, "placed"),
+    ]
+    assert result["failures"] == 1
+    assert result["status"] == "reopened-partially"
+
+
+def test_session_confirm_fails_fast_when_arrived_window_closes(tmp_path):
+    rec = _pi_recipe("sess-exits", "/f/exits.jsonl")
+    spawn_cmd = (
+        "ghostty",
+        "--gtk-single-instance=false",
+        "--working-directory=/fabricated/repo",
+        "-e",
+        "pi",
+        "--session",
+        "/f/exits.jsonl",
+    )
+    shell_boot = recipe("shell", "ghostty", "--working-directory=/fabricated/repo")
+    desktop = SessionDesktop(opens={spawn_cmd: [GHOSTTY]}, spawned_recipes={spawn_cmd: shell_boot})
+    store = Store(tmp_path / "state")
+    key = store.put("snapshots", saved([window(1, 1, 1, app=GHOSTTY, pid=10, reopen=rec)]))
+
+    def observe():
+        wins = desktop.windows()
+        if desktop.spawns():
+            # Simulate Ghostty exiting immediately after mapping.
+            desktop.live = [w for w in desktop.live if w["id"] != desktop.next_id]
+            return {"windows": [w for w in wins if w["id"] != desktop.next_id]}
+        return {"windows": wins}
+
+    result = reopen.reopen(
+        store,
+        key,
+        desktop,
+        apply=True,
+        observe=observe,
+        spawn_timeout=25,
+        entries=[],
+        users={},
+        claims_dir=tmp_path / "wake-claims",
+        wake_now=lambda: 9500,
+    )
+    assert statuses(result) == [(1, "session-identity-unconfirmed")]
+    assert result["group_timings_ms"][0]["confirm_ms"] < 1000
+
+
+def test_reopen_report_explains_session_identity_unconfirmed_honestly():
+    expected = (
+        "window opened, but the expected session did not announce itself in time; left unmoved"
+    )
+    assert reopen_report.why({"status": "session-identity-unconfirmed"}) == expected
+    # Legacy receipts recorded status="ambiguous-windows" with reason="session-identity-unconfirmed".
+    assert (
+        reopen_report.why({"status": "ambiguous-windows", "reason": "session-identity-unconfirmed"})
+        == expected
+    )
+    assert (
+        reopen_report.why({"status": "ambiguous-windows"})
+        == "more matching windows appeared than expected; none was moved"
+    )
